@@ -27,6 +27,34 @@ func (r *Root) Stat(rel string) (Stat, error) {
 	return fstatRegular(fd, rel)
 }
 
+// ReadStat returns the bytes of the regular file rel and the stat of the descriptor they were
+// read from, taken before reading: a save's check (ADR-0033's save step 1), whose re-stat
+// before the rename then sees any change made after that stat. A file over MaxFileSize is
+// ErrTooLarge, as for ReadFile.
+func (r *Root) ReadStat(rel string) ([]byte, Stat, error) {
+	if err := checkRel(rel); err != nil {
+		return nil, Stat{}, err
+	}
+	fd, err := r.openat(rel, unix.O_RDONLY|unix.O_NONBLOCK) // O_NONBLOCK: as Hash, for a FIFO
+	if err != nil {
+		return nil, Stat{}, err
+	}
+	f := os.NewFile(uintptr(fd), rel)
+	defer func() { _ = f.Close() }()
+	st, err := fstatRegular(fd, rel)
+	if err != nil {
+		return nil, Stat{}, err
+	}
+	if st.Size > MaxFileSize {
+		return nil, Stat{}, fmt.Errorf("%w: %s is larger than %d bytes", ErrTooLarge, rel, MaxFileSize)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
+	if err != nil {
+		return nil, Stat{}, mapErr("read", rel, err)
+	}
+	return b, st, nil
+}
+
 // Hash returns the full SHA-256 of the regular file rel, read in a stream (no size limit:
 // a file over MaxFileSize is hashed like any other, ADR-0031), and its stat taken through
 // the same descriptor before reading. The caller compares that stat with one taken after,

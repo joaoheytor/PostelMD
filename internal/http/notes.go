@@ -148,6 +148,11 @@ func (a *NotesAPI) write(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeError(w, stdhttp.StatusBadRequest, "If-Match must be one strong ETag")
 		return
 	}
+	// The read hook first, as a read does: a file the scan hasn't seen gets its ID, which the
+	// save's intent needs (ADR-0033's save step 1).
+	if a.held(w, r, p) {
+		return
+	}
 	rev, err := a.notes.Save(r.Context(), p, vault.Rev(m[1]), body)
 	if err != nil {
 		a.fail(w, r, err)

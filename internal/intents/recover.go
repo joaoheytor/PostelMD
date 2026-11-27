@@ -1,9 +1,10 @@
 //go:build linux
 
-// Package intents is intent recovery (ADR-0033): at start, after the first upgrade and
-// before the sweep and the scan, every open intent is judged on the disk and the database
-// and gets the one action its recovery table names: drop, drop keeping the temp, roll
-// forward, or flag. It holds the vault mutex, then each transaction (ADR-0030's lock order).
+// Package intents is the operations that run under intents (ADR-0033), and their recovery.
+// Saves (Saver) begin an intent before their first filesystem step and end it once the
+// result is recorded. At start, after the first upgrade and before the sweep and the scan,
+// every open intent is judged on the disk and the database and gets the one action its
+// recovery table names: drop, drop keeping the temp, roll forward, or flag. It holds the vault mutex, then each transaction (ADR-0030's lock order).
 // It logs op IDs and kinds, never a path or note content (CLAUDE.md rule 15).
 package intents
 

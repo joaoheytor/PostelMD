@@ -35,6 +35,9 @@ func (r *Root) RenameNoReplace(string, string) error { return errors.ErrUnsuppor
 // CreateFile is unsupported on this platform.
 func (r *Root) CreateFile(string, []byte, uint32) error { return errors.ErrUnsupported }
 
+// ReadStat is unsupported on this platform.
+func (r *Root) ReadStat(string) ([]byte, Stat, error) { return nil, Stat{}, errors.ErrUnsupported }
+
 // CreateFileMode is unsupported on this platform.
 func (r *Root) CreateFileMode(string, []byte, uint32) error { return errors.ErrUnsupported }
 

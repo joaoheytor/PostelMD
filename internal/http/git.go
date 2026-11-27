@@ -158,6 +158,9 @@ func (a *GitAPI) restore(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if a.notes.held(w, r, req.Path) { // a restore is a save (ADR-0033): its read hook first
+		return
+	}
 	rev, err := a.git.Restore(r.Context(), req.Path, req.Commit, vault.Rev(m[1]))
 	var conflict *vault.ConflictError
 	if errors.As(err, &conflict) {

@@ -212,7 +212,10 @@ The order after v0.1 is a starting point; the MVP's findings decide it.
 - Failure-scenario tests for ADR-0030 to ADR-0033, each under the process-kill and
   power-loss models:
   - a save crashed at every step of ADR-0033's table reaches its row, including a power
-    loss that leaves the temp's entry beside the renamed target (same inode: applied);
+    loss that leaves the temp's entry beside the renamed target (same inode: applied)
+    (done in `internal/intents`: `TestSaveCrashEverywhere` kills a save at each vault step
+    and each database commit, under both models, and the next start leaves the note as it
+    was or as saved; the same-inode row is `TestRecoverASave`'s);
   - a create crashed at every step reaches ADR-0003's Create rows (and the same-inode row);
   - move, delete (with ADR-0022's power-loss duplicate), restore from the trash and the
     purge (`trashed` → `purging` committed before the first removal; a restore of a

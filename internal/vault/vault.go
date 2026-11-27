@@ -4,7 +4,9 @@
 // empty trash folder it renames into: that step holds no data, so a crash after it needs no
 // recovery (ADR-0022's table); a restore from the trash removes that folder after its rename,
 // and a crash between them leaves the same empty folder (ADR-0024). All file I/O goes through
-// internal/store/fs, and every path a caller supplies is checked with fs.IsReserved.
+// internal/store/fs, and every path a caller supplies is checked with fs.IsReserved. Once the
+// vault's file IDs are assigned (data format 2), saves run under intents instead
+// (internal/intents, ADR-0033), by the steps in savesteps.go.
 package vault
 
 import (

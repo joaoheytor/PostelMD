@@ -57,6 +57,25 @@ func TestTheScanGivesNoIDUnderAnIntentsPath(t *testing.T) {
 	e.noRow("dest/new.md")
 }
 
+// TestTheScanRereadsTheIntentsUnderTheMutex: an intent that began after the pass read the
+// intents, and is still there when it takes the vault mutex (a save that failed after its
+// rename leaves its intent for the next start), keeps its paths from that pass: the pass
+// reads the intents again under the mutex and commits nothing planned without them.
+func TestTheScanRereadsTheIntentsUnderTheMutex(t *testing.T) {
+	e := newEnv(t, map[string]string{"a.md": "alpha"})
+	a := e.row("a.md")
+	e.rm("a.md")
+	setKillPoint(t, func(p string) {
+		if p == "scan-planned" {
+			e.saveIntent("a.md")
+		}
+	})
+	e.pass()
+	if got, err := e.db.FileByID(ctx, a.ID); err != nil || got.Suspect {
+		t.Fatalf("a.md's row %+v, %v; want it untouched", got, err)
+	}
+}
+
 // TestTheScanDecidesOnceTheIntentEnds: once the intent is gone, the next pass decides as ever.
 func TestTheScanDecidesOnceTheIntentEnds(t *testing.T) {
 	e := newEnv(t, map[string]string{"a.md": "alpha"})
