@@ -30,7 +30,7 @@ func TestSaveCrashInItsRace(t *testing.T) {
 		}
 		t.Run(fmt.Sprintf("step %d", n), func(t *testing.T) { keptAny = e.checkRaced(t, raced) || keptAny })
 	}
-	if !keptAny {
+	if !keptAny && !t.Failed() { // a failed step returns before it reports
 		t.Fatal("no kill left the race's temp: the drop-keeping-the-temp row was never reached")
 	}
 	for _, point := range []string{"drop-before", "drop-after", "outside-before", "outside-after"} {

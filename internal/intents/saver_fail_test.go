@@ -143,7 +143,8 @@ func TestASaveLeavesAnUnfinishedSavesNoteAlone(t *testing.T) {
 	// An intent rooted at a folder (a move of notes/) holds every note under it.
 	e = newEnv(t)
 	r := e.row()
-	must(t, e.db.Begin(ctx, opA, sqlstore.MoveIntent{From: "notes", To: "moved", Folder: true, Mechanism: sqlstore.MechanismNoReplace,
+	// Its own op ID, so a save that ignored it would begin and write, not collide with it.
+	must(t, e.db.Begin(ctx, "fedcba9876543210fedcba9876543210", sqlstore.MoveIntent{From: "notes", To: "moved", Folder: true, Mechanism: sqlstore.MechanismNoReplace,
 		Files: []sqlstore.Affected{{ID: r.ID, Generation: r.Generation, Path: "notes/a.md"}}}, t0))
 	s, b = e.saver()
 	if _, err := s.Save(ctx, "notes/a.md", vault.RevOf([]byte("base")), []byte("new")); !errors.Is(err, vault.ErrBusy) || len(b.got) != 0 {
