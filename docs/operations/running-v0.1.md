@@ -877,14 +877,16 @@ The web app doesn't show flagged intents yet
 
 Builds with intents only (data format 2). Symptom: saving one note keeps failing with `503`
 ("busy, retry") while other notes save, and the log has an error from that note's save just
-before (a failed `fsync`, a full disk, a database error). The save had already replaced the
-note when its last step failed, so its intent stays open: the next start's recovery
-finishes it (ADR-0033), and until then the note is that intent's. PostelMD doesn't record
-any other change over it, so recovery can tell what happened.
+before (a failed `fsync`, a full disk, a database error). The save failed and couldn't end
+its intent (most often it had already replaced the note), so the intent stays open: the
+next start's recovery finishes or undoes it (ADR-0033), and until then the note is that
+intent's. PostelMD doesn't record any other change over it, so recovery can tell what
+happened.
 
 1. Fix the cause the error names, as in [Disk full](#disk-full-or-permission-errors).
-2. Restart PostelMD. Recovery finishes the save (the note keeps the edit that was written)
-   and the note saves again. The editor's unsaved changes are kept while it retries.
+2. Restart PostelMD. Recovery finishes the save if it had replaced the note (the note keeps
+   that edit), or undoes it if not, and the note saves again. The editor keeps its unsaved
+   changes while it retries, and saves them once the note is free.
 3. If the start refuses, see [Start refuses](#start-refuses-intent-recovery). If the note's
    intent is `flagged` (`postelmd intents list`), see
    [Flagged intents](#flagged-intents-list-and-resolve).

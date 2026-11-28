@@ -19,6 +19,7 @@ import (
 // removal leaves the edit complete in the temp, which recovery keeps in recovery/ (drop,
 // keeping the temp); after it, recovery drops. The note stays "other" either way.
 func TestSaveCrashInItsRace(t *testing.T) {
+	keptAny := false
 	for n := 0; ; n++ {
 		e, disk, raced := crashRace(t, n, "")
 		if !disk.Crashed() {
@@ -27,7 +28,10 @@ func TestSaveCrashInItsRace(t *testing.T) {
 			}
 			break
 		}
-		t.Run(fmt.Sprintf("step %d", n), func(t *testing.T) { e.checkRaced(t, raced) })
+		t.Run(fmt.Sprintf("step %d", n), func(t *testing.T) { keptAny = e.checkRaced(t, raced) || keptAny })
+	}
+	if !keptAny {
+		t.Fatal("no kill left the race's temp: the drop-keeping-the-temp row was never reached")
 	}
 	for _, point := range []string{"drop-before", "drop-after", "outside-before", "outside-after"} {
 		e, _, raced := crashRace(t, -1, point)
@@ -66,17 +70,18 @@ func crashRace(t *testing.T, n int, point string) (e *env, disk *faultfs.Disk, r
 }
 
 // checkRaced starts on e's vault (recovery, then the sweep) and checks the save table's row:
-// a temp left beside an open intent over a note the race changed is kept in recovery/ with
-// the edit, anything else is dropped; the note is as the outside change left it, its row describing it or the row as it
-// was (the next scan records the change), and no intent or temp is left.
-func (e *env) checkRaced(t *testing.T, raced bool) {
+// a kill that left the edit's temp after the note changed keeps it in recovery/ (the temp is
+// removed before the intent ends, so a temp always has its intent), anything else is
+// dropped; the note is as the outside change left it, its row describing it or the row as
+// it was (the next scan records the change), and no intent or temp is left. It reports
+// whether the temp was kept.
+func (e *env) checkRaced(t *testing.T, raced bool) bool {
 	e.t = t
 	var err error
 	e.v, err = vault.Open(e.dir)
 	must(t, err)
 	t.Cleanup(func() { _ = e.v.Close() })
-	_, open := e.intent()
-	kept := raced && open && e.exists(e.temp()) // a note still at its base is a plain drop
+	kept := raced && e.exists(e.temp()) // a note still at its base is a plain drop
 	tot := e.recover()
 	spare, err := Remaining(ctx, e.db)
 	must(t, err)
@@ -102,4 +107,5 @@ func (e *env) checkRaced(t *testing.T, raced bool) {
 	default:
 		t.Fatalf("a.md holds %q; row %+v describes neither it nor the row before", got, row)
 	}
+	return kept
 }

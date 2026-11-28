@@ -131,9 +131,9 @@ func (s *Saver) save(ctx context.Context, p string, base vault.Rev, content []by
 
 // claimed is ErrBusy when an open or flagged intent names note p: its paths are the intent's
 // until the next start's recovery or the operator ends it (ADR-0033's Common rules), so a
-// save never records its bytes as an outside change over it. Only a save that failed after
-// its rename leaves one while the server runs. An intent whose payload doesn't decode names
-// no path, as for the scan.
+// save never records its bytes as an outside change over it. While the server runs, only a
+// save that failed and couldn't end its intent (an error after its rename, or a failed drop)
+// leaves one. An intent whose payload doesn't decode names no path, as for the scan.
 func (s *Saver) claimed(ctx context.Context, p string) error {
 	in, err := s.db.Intents(ctx)
 	if err != nil {

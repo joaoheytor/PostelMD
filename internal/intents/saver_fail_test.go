@@ -139,6 +139,16 @@ func TestASaveLeavesAnUnfinishedSavesNoteAlone(t *testing.T) {
 	if _, err := s.Save(ctx, "notes/a.md", vault.RevOf([]byte("base")), []byte("new")); !errors.Is(err, vault.ErrBusy) || len(b.got) != 0 {
 		t.Fatalf("a save onto a flagged intent's note = %v, %d intents begun; want ErrBusy, none", err, len(b.got))
 	}
+
+	// An intent rooted at a folder (a move of notes/) holds every note under it.
+	e = newEnv(t)
+	r := e.row()
+	must(t, e.db.Begin(ctx, opA, sqlstore.MoveIntent{From: "notes", To: "moved", Folder: true, Mechanism: sqlstore.MechanismNoReplace,
+		Files: []sqlstore.Affected{{ID: r.ID, Generation: r.Generation, Path: "notes/a.md"}}}, t0))
+	s, b = e.saver()
+	if _, err := s.Save(ctx, "notes/a.md", vault.RevOf([]byte("base")), []byte("new")); !errors.Is(err, vault.ErrBusy) || len(b.got) != 0 {
+		t.Fatalf("a save under a moving folder = %v, %d intents begun; want ErrBusy, none", err, len(b.got))
+	}
 }
 
 // cancelAt cancels the request's context just before call, as a client that goes away does.
