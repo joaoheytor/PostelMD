@@ -22,6 +22,7 @@ type instance struct {
 	vault   *vault.Vault
 	ids     pmhttp.IDs
 	stopIDs func()
+	api     pmhttp.Vault // the vault the API serves: its saves under intents once IDs are assigned
 }
 
 // buildFormat is the data format this build writes (ADR-0025, ADR-0042). The release gate
@@ -94,6 +95,7 @@ func openInstance(ctx context.Context, paths layout.Paths, boot string, log *slo
 		in.close(log, true)
 		return nil, err
 	}
+	in.api = apiVault(db, in.vault, in.ids)
 	return in, nil
 }
 

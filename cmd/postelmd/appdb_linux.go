@@ -55,6 +55,17 @@ func recoverIntents(ctx context.Context, db appDB, v *vault.Vault, state string,
 	return v.Sweep(spare)
 }
 
+// apiVault is the vault the API serves. Once the vault's file IDs are assigned (ids isn't
+// nil), its saves and restores from history run under intents (ADR-0033's save); before,
+// they are the MVP's (ADR-0020), with no rows to keep in step.
+func apiVault(db appDB, v *vault.Vault, ids pmhttp.IDs) pmhttp.Vault {
+	sdb, ok := db.(*sqlstore.DB)
+	if ids == nil || !ok {
+		return v
+	}
+	return intents.Saving{Vault: v, Saver: intents.NewSaver(sdb, v)}
+}
+
 // startIDs runs the startup scan (ADR-0030's step 7, ADR-0031) when the database's file IDs
 // describe this vault: the "assigned" flag is set and the vault marker names the database's
 // vault UUID. The format table has run, so a marker that doesn't name the database's vault

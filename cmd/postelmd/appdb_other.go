@@ -42,6 +42,9 @@ func recoverIntents(_ context.Context, _ appDB, v *vault.Vault, _ string, _ *slo
 	return v.Sweep(nil)
 }
 
+// apiVault is v outside Linux: openAppDB fails first.
+func apiVault(_ appDB, v *vault.Vault, _ pmhttp.IDs) pmhttp.Vault { return v }
+
 // startIDs has nothing to scan outside Linux: openAppDB fails first.
 func startIDs(context.Context, appDB, *vault.Vault, string, *slog.Logger) (pmhttp.IDs, func(), error) {
 	return nil, func() {}, nil

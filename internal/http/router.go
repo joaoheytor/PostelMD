@@ -30,7 +30,7 @@ func NewRouter(a Auth, v Vault, ids IDs, ui fs.FS, build Build, log *slog.Logger
 	private.Handle("/api/v1/folders/", notesAPI)
 	private.Handle("/api/v1/move", notesAPI)
 	private.Handle("/api/v1/files", notesAPI)
-	errs := &NotesAPI{notes: v, log: log}
+	errs := &NotesAPI{notes: v, ids: ids, log: log} // ids: a restore's read hook
 	(&GitAPI{git: v, author: a, notes: errs, log: log}).register(private)
 	(&TrashAPI{trash: v, notes: errs, log: log}).register(private)
 	private.HandleFunc("GET /api/v1/about", about(build))

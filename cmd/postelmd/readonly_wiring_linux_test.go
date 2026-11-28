@@ -74,7 +74,7 @@ func TestReadOnlyWiringHelper(t *testing.T) {
 		t.Fatalf("no read_only record: %s", logs.String())
 	}
 	rec := httptest.NewRecorder()
-	pmhttp.NewRouter(in.auth, in.vault, in.ids, fstest.MapFS{}, pmhttp.Build{}, log).
+	pmhttp.NewRouter(in.auth, in.api, in.ids, fstest.MapFS{}, pmhttp.Build{}, log).
 		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "read-only\n" {
 		t.Fatalf("/readyz = %d %q, want 200 \"read-only\"", rec.Code, rec.Body.String())

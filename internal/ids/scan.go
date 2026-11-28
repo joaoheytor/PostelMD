@@ -84,7 +84,7 @@ func (s *Scanner) fullPass(ctx context.Context, now time.Time) (Totals, error) {
 		paths = append(paths, p)
 	}
 	slices.Sort(paths)
-	named, err := s.intentPaths(ctx)
+	named, key, err := s.intentPaths(ctx)
 	if err != nil {
 		return Totals{}, err
 	}
@@ -92,7 +92,7 @@ func (s *Scanner) fullPass(ctx context.Context, now time.Time) (Totals, error) {
 	t := &Totals{}
 	p := &planner{now: now, rows: rows, holds: holds, paths: paths, totals: t, hash: s.hasher(ctx),
 		stat: func(path string) (fs.Stat, bool) { st, ok := disk[path]; return st, ok }}
-	err = s.apply(ctx, now, p.plan())
+	err = s.apply(ctx, now, p.plan(), key)
 	return *t, err
 }
 
@@ -153,7 +153,7 @@ func (s *Scanner) seen(ctx context.Context, p string) (time.Duration, error) {
 	if _, err := s.db.FileByPath(ctx, p); !errors.Is(err, sqlstore.ErrNoFile) {
 		return 0, err
 	}
-	named, err := s.intentPaths(ctx)
+	named, key, err := s.intentPaths(ctx)
 	if err != nil || named(p) {
 		return 0, err
 	}
@@ -190,7 +190,7 @@ func (s *Scanner) seen(ctx context.Context, p string) (time.Duration, error) {
 	if pl.full {
 		return s.once(ctx, fullPass, func() (time.Duration, error) { _, err := s.Pass(ctx); return 0, err })
 	}
-	if err := s.apply(ctx, now, units); err != nil {
+	if err := s.apply(ctx, now, units, key); err != nil {
 		return 0, err
 	}
 	return pl.wait, nil
@@ -214,9 +214,10 @@ func (s *Scanner) hasher(ctx context.Context) func(string) (observed, bool) {
 	}
 }
 
-// apply takes the vault mutex, drops every unit whose paths changed since the plan, and
-// commits the rest in one transaction, counting what was applied.
-func (s *Scanner) apply(ctx context.Context, now time.Time, units []unit) error {
+// apply takes the vault mutex, commits nothing if an intent began since the plan read the
+// intents (noNewIntent), drops every unit whose paths changed since the plan, and commits the
+// rest in one transaction, counting what was applied.
+func (s *Scanner) apply(ctx context.Context, now time.Time, units []unit, intents map[string]bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -225,6 +226,9 @@ func (s *Scanner) apply(ctx context.Context, now time.Time, units []unit) error 
 	}
 	killPoint("scan-planned")
 	return s.v.Locked(ctx, func() error {
+		if ok, err := s.noNewIntent(ctx, intents); err != nil || !ok {
+			return err
+		}
 		var keep []unit
 		var batch [][]sqlstore.Change
 		for _, u := range units {

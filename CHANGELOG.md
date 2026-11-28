@@ -128,6 +128,17 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   but a save (create, move, delete, restore), which later releases learn to resolve
   (ADR-0044). See the
   runbook's "Flagged intents: list and resolve".
+- Saves are crash-safe under a durable intent (data format 2, ADR-0033). A save, and a
+  restore from history, records what it is about to write in `app.db` before it touches the
+  note, and records the result when the note is durable. After a crash or power loss at any
+  step, the next start finishes or undoes it, so the note is either as it was or as saved,
+  and its file ID's generation describes it. A note changed outside PostelMD is recorded as
+  that change first (generation + 1), and a change made while the save writes answers `412`
+  with the note as it is. A file the startup scan hasn't seen gets its ID when it is saved,
+  as when it is read; one held for a rename match answers `503` with `Retry-After`. A save
+  that fails and can't end its intent (a failed `fsync` after it replaced the note, a
+  database error) leaves it for the next start, and until then every save of that note answers `503` (the
+  runbook's "A note answers 503 until a restart"); so does a note a flagged intent names.
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as
