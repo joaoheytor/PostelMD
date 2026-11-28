@@ -39,7 +39,9 @@ func (r *Root) ReadStat(rel string) ([]byte, Stat, error) {
 	if err != nil {
 		return nil, Stat{}, err
 	}
-	f := os.NewFile(uintptr(fd), rel)
+	// The name is only a label (errors here name rel through mapErr); the fd is openat's,
+	// confined beneath the root.
+	f := os.NewFile(uintptr(fd), "note")
 	defer func() { _ = f.Close() }()
 	st, err := fstatRegular(fd, rel)
 	if err != nil {

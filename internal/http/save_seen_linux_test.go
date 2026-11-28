@@ -3,6 +3,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -14,6 +15,52 @@ import (
 
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
+
+// restores is a Git that only records its restores, answering err.
+type restores struct {
+	Git
+	got []string
+	err error
+}
+
+func (g *restores) Restore(_ context.Context, p, _ string, _ vault.Rev) (vault.Rev, error) {
+	g.got = append(g.got, p)
+	return vault.RevOf([]byte("R")), g.err
+}
+
+// A restore from history is a save (ADR-0033): it calls the read hook first, so a held path
+// answers 503 with Retry-After and restores nothing, and a save that is busy (a note an
+// unfinished intent holds) answers 503 with Retry-After too.
+func TestRestoreOfAHeldPath(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		ids      *fakeIDs
+		err      error
+		status   int
+		restored int
+	}{
+		{"held", &fakeIDs{wait: 2 * time.Second}, nil, stdhttp.StatusServiceUnavailable, 0},
+		{"not held", &fakeIDs{}, nil, stdhttp.StatusNoContent, 1},
+		{"busy", &fakeIDs{}, vault.ErrBusy, stdhttp.StatusServiceUnavailable, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := &restores{err: c.err}
+			log := slog.New(slog.DiscardHandler)
+			mux := stdhttp.NewServeMux()
+			(&GitAPI{git: g, notes: &NotesAPI{ids: c.ids, log: log}, log: log}).register(mux)
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+			h := map[string]string{"Content-Type": "application/json", "If-Match": etag(vault.RevOf([]byte("A")))}
+			resp, _ := do(t, srv, call{method: "POST", path: "/api/v1/restore", header: h, body: `{"path":"a.md","commit":"0123456"}`})
+			if resp.StatusCode != c.status || len(g.got) != c.restored || len(c.ids.seen) != 1 || c.ids.seen[0] != "a.md" {
+				t.Fatalf("POST restore = %d, restores %q, Seen asked about %q; want %d, %d restores", resp.StatusCode, g.got, c.ids.seen, c.status, c.restored)
+			}
+			if c.status == stdhttp.StatusServiceUnavailable && resp.Header.Get("Retry-After") == "" {
+				t.Fatal("a 503 without Retry-After")
+			}
+		})
+	}
+}
 
 // A save calls the read hook first (ADR-0033's save step 1): a never-scanned file gets its
 // ID before the save looks for its row, and a path held for a rename match answers 503 with

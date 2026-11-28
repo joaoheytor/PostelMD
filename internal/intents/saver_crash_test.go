@@ -5,6 +5,7 @@ package intents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -105,11 +106,11 @@ func TestSaveCrashEverywhere(t *testing.T) {
 				}
 				break
 			}
-			t.Run(start+"/process", func(t *testing.T) { e.checkSaved(t, start, e.dir, false) })
+			t.Run(fmt.Sprintf("%s/process/step %d", start, n), func(t *testing.T) { e.checkSaved(t, start, e.dir, false) })
 			e, disk = crashSave(t, start, n, "")
 			lost := filepath.Join(t.TempDir(), "vault")
 			must(t, disk.Materialize(lost))
-			t.Run(start+"/power loss", func(t *testing.T) { e.checkSaved(t, start, lost, false) })
+			t.Run(fmt.Sprintf("%s/power loss/step %d", start, n), func(t *testing.T) { e.checkSaved(t, start, lost, false) })
 		}
 		for _, point := range points {
 			if point[:7] == "outside" && start == "base" {

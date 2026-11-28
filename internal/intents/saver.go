@@ -19,6 +19,7 @@ import (
 
 // SaveStore is the database a save works on: a *sqlstore.DB (tests watch its calls).
 type SaveStore interface {
+	Intents(ctx context.Context) ([]sqlstore.Intent, error)
 	FileByPath(ctx context.Context, path string) (sqlstore.File, error)
 	ApplyScan(ctx context.Context, now time.Time, units [][]sqlstore.Change) ([]bool, error)
 	Begin(ctx context.Context, opID string, p sqlstore.Payload, now time.Time) error
@@ -56,7 +57,9 @@ func randomOpID() (string, error) {
 // vault mutex from the check to the completion (ADR-0033's save steps 1 to 7). A path with
 // no row yet is ErrBusy: the handler's read hook gives a new file its ID first, and the save
 // never invents one. An error after the rename leaves the intent open for the next start's
-// recovery, which rolls it forward or drops it; any earlier one ends it here.
+// recovery, which rolls it forward or drops it; any earlier one ends it here. Until then the
+// note is the intent's: every save of it is ErrBusy (claimed). Once the mutex is held the
+// save no longer follows ctx, so a client that goes away doesn't leave an intent behind.
 func (s *Saver) Save(ctx context.Context, p string, base vault.Rev, content []byte) (vault.Rev, error) {
 	if len(content) > vault.MaxNoteSize {
 		return "", vault.ErrTooLarge
@@ -64,13 +67,16 @@ func (s *Saver) Save(ctx context.Context, p string, base vault.Rev, content []by
 	var rev vault.Rev
 	err := s.v.Locked(ctx, func() error {
 		var err error
-		rev, err = s.save(ctx, p, base, content)
+		rev, err = s.save(context.WithoutCancel(ctx), p, base, content)
 		return err
 	})
 	return rev, err
 }
 
 func (s *Saver) save(ctx context.Context, p string, base vault.Rev, content []byte) (vault.Rev, error) {
+	if err := s.claimed(ctx, p); err != nil {
+		return "", err
+	}
 	cur, st, perm, row, err := s.check(ctx, p)
 	if err != nil {
 		return "", err
@@ -121,6 +127,30 @@ func (s *Saver) save(ctx context.Context, p string, base vault.Rev, content []by
 		return "", err
 	}
 	return vault.RevOf(content), nil
+}
+
+// claimed is ErrBusy when an open or flagged intent names note p: its paths are the intent's
+// until the next start's recovery or the operator ends it (ADR-0033's Common rules), so a
+// save never records its bytes as an outside change over it. Only a save that failed after
+// its rename leaves one while the server runs. An intent whose payload doesn't decode names
+// no path, as for the scan.
+func (s *Saver) claimed(ctx context.Context, p string) error {
+	in, err := s.db.Intents(ctx)
+	if err != nil {
+		return err
+	}
+	for _, i := range in {
+		roots, err := i.Roots()
+		if err != nil {
+			continue
+		}
+		for _, r := range roots {
+			if sqlstore.Under(p, r) {
+				return fmt.Errorf("%w: an unfinished operation holds the note until the next start", vault.ErrBusy)
+			}
+		}
+	}
+	return nil
 }
 
 // check reads note p and its row (ADR-0033's save step 1). Bytes that differ from the row's

@@ -135,7 +135,10 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   and its file ID's generation describes it. A note changed outside PostelMD is recorded as
   that change first (generation + 1), and a change made while the save writes answers `412`
   with the note as it is. A file the startup scan hasn't seen gets its ID when it is saved,
-  as when it is read; one held for a rename match answers `503` with `Retry-After`.
+  as when it is read; one held for a rename match answers `503` with `Retry-After`. A save
+  that fails after it replaced the note (a failed `fsync`, a database error) leaves its
+  intent for the next start, and until then every save of that note answers `503` (the
+  runbook's "A note answers 503 until a restart"); so does a note a flagged intent names.
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as
