@@ -34,7 +34,8 @@ Every other kind is refused, and each later PR extends resolve for its own kind.
     would take the file there, PostelMD's or the other writer's, as that row's change, and
     give an unrelated file the old ID. Once the intent is gone the scan gives the file its
     own ID, as for any file it hasn't seen, and still decides a vacated row by its rules 1
-    and 2 (a row whose file is in fact there is matched back). Resolve tombstones nothing.
+    and 2: a row whose file is in fact there, unchanged, is matched back by rule 1, at
+    generation + 1 as for any moved ID. Resolve tombstones nothing.
 - ADR-0044's checks (offline, the vault check, the op ID's format), its audit records and its
   crash table apply unchanged: a create's resolve runs the same steps in the same order, and
   vacating the destination is part of the one transaction that ends the intent. The store's
