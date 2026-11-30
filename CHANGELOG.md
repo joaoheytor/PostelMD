@@ -145,9 +145,9 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   the scan. After a crash or power loss at any step, the next start finishes it (the note is
   there with its ID) or undoes it (no note), and a note another program created at that path
   meanwhile is left as it is, with PostelMD's content kept in `.postelmd/recovery/` when the
-  two differ. A create still answers `409` if anything is at the path. One that fails after
-  it wrote the note leaves the note to the next start: until then creating or saving it
-  answers `503`.
+  two differ. A create still answers `409` if anything is at the path, unless an unfinished
+  or flagged intent names it: then it answers `503`. A create that fails after it wrote the
+  note leaves the note to the next start: until then creating or saving it answers `503`.
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as

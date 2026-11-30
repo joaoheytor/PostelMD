@@ -39,7 +39,7 @@ type Store interface {
 	Flag(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
-	Resolve(ctx context.Context, opID string) error
+	Resolve(ctx context.Context, opID string, now time.Time) error
 }
 
 // Totals counts Recover's actions, for its log record.

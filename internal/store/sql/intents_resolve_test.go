@@ -16,25 +16,51 @@ func TestResolve(t *testing.T) {
 	db, rows := assigned(t)
 	ctx := context.Background()
 	must(t, db.Begin(ctx, opA, aSave(rows["a.md"]), t0))
-	if err := db.Resolve(ctx, opA); !errors.Is(err, ErrIntentOpen) {
+	if err := db.Resolve(ctx, opA, t0); !errors.Is(err, ErrIntentOpen) {
 		t.Fatalf("resolving an open intent = %v, want ErrIntentOpen", err)
 	}
 	if in := onlyIntent(t, db); in.Flagged {
 		t.Fatal("a refused resolve changed the intent")
 	}
 	must(t, db.Flag(ctx, opA))
-	if err := db.Resolve(ctx, "../x\x1b"); !errors.Is(err, ErrBadIntent) {
+	if err := db.Resolve(ctx, "../x\x1b", t0); !errors.Is(err, ErrBadIntent) {
 		t.Fatalf("resolving a bad op ID = %v, want ErrBadIntent", err)
 	}
-	must(t, db.Resolve(ctx, opA))
+	must(t, db.Resolve(ctx, opA, t0))
 	noIntent(t, db)
-	if err := db.Resolve(ctx, opA); !errors.Is(err, ErrNoIntent) {
+	if err := db.Resolve(ctx, opA, t0); !errors.Is(err, ErrNoIntent) {
 		t.Fatalf("resolving it again = %v, want ErrNoIntent", err)
 	}
 	must(t, db.Begin(ctx, opB, CreateIntent{Path: "new.md", NewSHA256: sum(5)}, t0))
 	must(t, db.Flag(ctx, opB))
-	must(t, db.Resolve(ctx, opB))
+	must(t, db.Resolve(ctx, opB, t0))
 	noIntent(t, db)
+}
+
+// TestResolveAFlaggedCreateFreesItsPath: a row still on a flagged create's destination (its
+// file went outside PostelMD since the last scan) is vacated, not left for the scan to give
+// the created file as its change, and a hold there is released (ADR-0045), as CompleteCreate
+// does. The vacated row stays suspect, so the scan's rules still decide its ID.
+func TestResolveAFlaggedCreateFreesItsPath(t *testing.T) {
+	db, rows := assigned(t)
+	ctx := context.Background()
+	a, b := rows["a.md"], rows["notes/b.md"]
+	must(t, db.Begin(ctx, opA, CreateIntent{Path: "a.md", NewSHA256: sum(5)}, t0))
+	must(t, db.Flag(ctx, opA))
+	must(t, db.Resolve(ctx, opA, t0))
+	noIntent(t, db)
+	assertDisplaced(t, db, a)
+	if _, err := db.FileByPath(ctx, "a.md"); !errors.Is(err, ErrNoFile) {
+		t.Fatalf("a.md after resolve: %v; want no row, so the scan gives the created file its own ID", err)
+	}
+
+	holdOn(t, db, b, "c.md")
+	must(t, db.Begin(ctx, opB, CreateIntent{Path: "c.md", NewSHA256: sum(6)}, t0))
+	must(t, db.Flag(ctx, opB))
+	must(t, db.Resolve(ctx, opB, t0))
+	if holdCount(t, db) != 0 {
+		t.Fatal("the hold on the created path is still there")
+	}
 }
 
 // TestResolveRefusesTheKindsItCantEnd: move, delete and restore began more than a row (a
@@ -57,14 +83,14 @@ func TestResolveRefusesTheKindsItCantEnd(t *testing.T) {
 	for op, begin := range begins {
 		must(t, begin())
 		must(t, db.Flag(ctx, op))
-		if err := db.Resolve(ctx, op); !errors.Is(err, ErrResolveKind) {
+		if err := db.Resolve(ctx, op, t0); !errors.Is(err, ErrResolveKind) {
 			t.Fatalf("resolving %s = %v, want ErrResolveKind", op, err)
 		}
 	}
 	p := folderPayload(ctx, db)
 	must(t, db.BeginDelete(ctx, stamp, p, folderItem, t0))
 	must(t, db.Flag(ctx, stamp))
-	if err := db.Resolve(ctx, stamp); !errors.Is(err, ErrResolveKind) {
+	if err := db.Resolve(ctx, stamp, t0); !errors.Is(err, ErrResolveKind) {
 		t.Fatalf("resolving a delete = %v, want a refusal", err)
 	}
 	ins, err := db.Intents(ctx)

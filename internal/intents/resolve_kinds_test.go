@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	sqlstore "github.com/joaoheytor/PostelMD/internal/store/sql"
 )
@@ -66,7 +67,7 @@ func TestResolveRefusesABadOpID(t *testing.T) {
 // failedCommit fails the transaction that ends the intent, as a crash before its commit would.
 type failedCommit struct{ Store }
 
-func (failedCommit) Resolve(context.Context, string) error { return errors.New("simulated") }
+func (failedCommit) Resolve(context.Context, string, time.Time) error { return errors.New("simulated") }
 
 // TestResolveAudit: intent.resolving is recorded before the transaction that ends the intent,
 // and intent.resolved only after it commits (ADR-0044), so a crash between them leaves the

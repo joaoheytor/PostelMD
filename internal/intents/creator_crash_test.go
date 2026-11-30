@@ -61,6 +61,8 @@ func crashCreate(t *testing.T, n int, point string) (*env, *faultfs.Disk) {
 	_ = e.v.Close()
 	killed := disk.Crashed() || s.db.(*killedAt).gate.dead
 	switch {
+	case point != "" && !s.db.(*killedAt).gate.dead:
+		t.Fatalf("%s: the database point never fired", point)
 	case err == nil && killed:
 		t.Fatalf("n %d, %s: a killed create answered success", n, point)
 	case err != nil && !killed:
@@ -167,6 +169,8 @@ func crashCreateRace(t *testing.T, n int, point, outside string) (e *env, disk *
 	_ = e.v.Close()
 	killed := disk.Crashed() || s.db.(*killedAt).gate.dead
 	switch {
+	case point != "" && !s.db.(*killedAt).gate.dead:
+		t.Fatalf("%s: the database point never fired", point)
 	case killed && err == nil:
 		t.Fatalf("n %d, %s: a killed create answered success", n, point)
 	case !killed && !errors.Is(err, vault.ErrExists):

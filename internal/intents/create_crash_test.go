@@ -3,6 +3,7 @@
 package intents
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +35,7 @@ func TestCreateRecoveryCrashEverywhere(t *testing.T) {
 					break
 				}
 				again := e.kill(m)
-				t.Run(row.name+"/process, twice", func(t *testing.T) { e.checkCreateRecovered(t, row, e.dir) })
+				t.Run(fmt.Sprintf("%s/process at %d, then %d", row.name, n, m), func(t *testing.T) { e.checkCreateRecovered(t, row, e.dir) })
 				if !again.Crashed() {
 					break
 				}
@@ -51,7 +52,7 @@ func TestCreateRecoveryCrashEverywhere(t *testing.T) {
 				lost := filepath.Join(t.TempDir(), "vault")
 				must(t, disk.Materialize(lost))
 				e.dir = lost
-				t.Run(row.name+"/power loss", func(t *testing.T) { e.checkCreateRecovered(t, row, lost) })
+				t.Run(fmt.Sprintf("%s/power loss at %d", row.name, n), func(t *testing.T) { e.checkCreateRecovered(t, row, lost) })
 			}
 		}
 	}

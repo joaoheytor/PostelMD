@@ -100,7 +100,7 @@ func TestResolveRefuses(t *testing.T) {
 	if in, open := e.intent(); !open || !in.Flagged || e.read(e.temp()) != "draft" {
 		t.Fatal("a failed copy lost the temp or ended the intent")
 	}
-	must(t, e.db.Resolve(ctx, opA))
+	must(t, e.db.Resolve(ctx, opA, t0))
 	if _, err := e.resolve(); !errors.Is(err, sqlstore.ErrNoIntent) {
 		t.Fatalf("resolving no intent = %v, want ErrNoIntent", err)
 	}
@@ -108,19 +108,24 @@ func TestResolveRefuses(t *testing.T) {
 
 // TestResolveAFlaggedCreate: a create is resolved as a save is (ADR-0045): its
 // temp goes once its copy is kept, then its row. The file it named is left as it is, with no
-// row: once the intent is gone, the scan gives it its own ID.
+// row: once the intent is gone, the scan gives it its own ID. (A row still on that path is
+// vacated: the store's TestResolveAFlaggedCreateFreesItsPath.) The flag is recovery's own,
+// on the state a create leaves it: the temp is the destination's inode, and an outside writer
+// changed the bytes in place.
 func TestResolveAFlaggedCreate(t *testing.T) {
 	e := newEnv(t)
 	e.createIntent()
 	e.write("notes/b.md", "other")
-	e.write(e.temp(), "new")
-	must(t, e.db.Flag(ctx, opA))
+	must(t, os.Link(filepath.Join(e.dir, "notes", "b.md"), filepath.Join(e.dir, e.temp())))
+	if tot := e.recover(); tot.Flagged != 1 {
+		t.Fatalf("recovery totals %+v; want the create flagged", tot)
+	}
 	res, err := e.resolve()
 	must(t, err)
 	if _, open := e.intent(); open || !res.TempRemoved || res.Kind != sqlstore.IntentCreate || e.exists(e.temp()) {
 		t.Fatalf("resolution %+v; want the create's intent ended, its temp removed", res)
 	}
-	if c := e.copies(); len(c) != 1 || c["temp"] != "new" || e.read("notes/b.md") != "other" {
+	if c := e.copies(); c["temp"] != "other" || e.read("notes/b.md") != "other" {
 		t.Fatalf("copies %v, b.md %q; want the temp kept, b.md as it was", c, e.read("notes/b.md"))
 	}
 	if _, row := e.rowAt("notes/b.md"); row {

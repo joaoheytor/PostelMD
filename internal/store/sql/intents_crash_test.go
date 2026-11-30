@@ -142,8 +142,11 @@ func intentCases() map[string]intentCase {
 		}},
 		"restore-drop": {"drop", restore, func(ctx context.Context, db *DB) error { return db.Drop(ctx, opA) }},
 		"flag":         {"flag", save, func(ctx context.Context, db *DB) error { return db.Flag(ctx, opA) }},
-		"save-resolve": {"resolve", then(save, flagged(opA)), func(ctx context.Context, db *DB) error { return db.Resolve(ctx, opA) }},
-		"purge-begin":  {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
+		"save-resolve": {"resolve", then(save, flagged(opA)), func(ctx context.Context, db *DB) error { return db.Resolve(ctx, opA, t0) }},
+		// The resolve of a create vacates the suspect on its destination in the same
+		// transaction (ADR-0045).
+		"create-resolve": {"resolve", then(create, flagged(opA)), func(ctx context.Context, db *DB) error { return db.Resolve(ctx, opA, t0) }},
+		"purge-begin":    {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
 		"purge-drop": {"trash-drop", func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) },
 			func(ctx context.Context, db *DB) error { return db.DropTrashRecord(ctx, purged, "purging") }},
 	}

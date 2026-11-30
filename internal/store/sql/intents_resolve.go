@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -21,8 +22,8 @@ var (
 )
 
 // Resolvable reports whether this build's resolve ends a flagged intent of kind (ADR-0044):
-// a save or a create, which began nothing but the intent's row and its temp (a create's file,
-// with no row yet, is the scan's once the intent is gone: ADR-0045). Move,
+// a save or a create, which began nothing but the intent's row and its temp (a create's file
+// is the scan's once the intent is gone and its destination vacated: ADR-0045). Move,
 // delete and restore began more than that; each later slice extends resolve for its kind
 // with that kind's rule.
 func Resolvable(kind string) bool { return kind == IntentSave || kind == IntentCreate }
@@ -35,17 +36,18 @@ func ValidOpID(kind, opID string) bool {
 }
 
 // Resolve ends a flagged intent: the operator decided (ADR-0044, postelmd intents resolve).
-// Only its row goes: a save or a create, the Resolvable kinds, began nothing else. The paths it names
-// are the scan's again. A bad op ID is ErrBadIntent, an open intent ErrIntentOpen, another
+// Its row goes: a save or a create, the Resolvable kinds, began nothing else. A create's
+// destination is also freed (freeCreated), in the same transaction. The paths it names are
+// the scan's again. A bad op ID is ErrBadIntent, an open intent ErrIntentOpen, another
 // kind ErrResolveKind, no intent ErrNoIntent; none changes anything. The caller handles the
 // intent's temp first.
-func (db *DB) Resolve(ctx context.Context, opID string) error {
+func (db *DB) Resolve(ctx context.Context, opID string, now time.Time) error {
 	if !ValidOpID(IntentDelete, opID) {
 		return fmt.Errorf("%w: no intent has an op ID like that", ErrBadIntent)
 	}
 	return db.intentTx(ctx, "resolve", func(tx *sql.Tx) error {
-		var kind, state string
-		err := tx.QueryRowContext(ctx, "SELECT kind, state FROM intents WHERE op_id = ?", opID).Scan(&kind, &state)
+		var kind, state, payload string
+		err := tx.QueryRowContext(ctx, "SELECT kind, state, payload FROM intents WHERE op_id = ?", opID).Scan(&kind, &state, &payload)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("%w (no intent has that op ID)", ErrNoIntent)
@@ -58,6 +60,23 @@ func (db *DB) Resolve(ctx context.Context, opID string) error {
 		case state != "flagged":
 			return ErrIntentOpen
 		}
+		if kind == IntentCreate {
+			if err := freeCreated(ctx, tx, Intent{OpID: opID, Kind: kind, payload: []byte(payload)}, now); err != nil {
+				return err
+			}
+		}
 		return staleAs(one(ctx, tx, "resolve an intent", "DELETE FROM intents WHERE op_id = ? AND state = 'flagged'", opID), ErrNoIntent)
 	})
+}
+
+// freeCreated vacates any row on a flagged create's destination and releases any hold there
+// (freeTree), as CompleteCreate does, so the scan gives the file there its own ID instead of
+// taking it as the change of a row whose file went (ADR-0045). A vacated row stays suspect:
+// if its file is in fact there, the scan's rules 1 and 2 match it back.
+func freeCreated(ctx context.Context, tx *sql.Tx, in Intent, now time.Time) error {
+	var p CreateIntent
+	if err := in.Decode(&p); err != nil {
+		return err
+	}
+	return freeTree(ctx, tx, string(p.Path), now)
 }

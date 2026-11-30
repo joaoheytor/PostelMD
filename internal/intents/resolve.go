@@ -23,8 +23,9 @@ type Resolution struct {
 // resolve, with the server stopped and the vault checked). A save's or a create's temp is
 // removed only once a copy of it is durable in recovery/<op-id>/ (a copy with the same bytes
 // is that copy; otherwise the temp is copied first), so no edit is lost; then the intent's
-// row goes (sqlstore.DB.Resolve), and the next scan decides its paths as any others (a
-// create's file, which has no row, gets its own ID). The copies stay.
+// row goes (sqlstore.DB.Resolve), and the next scan decides its paths as any others. For a
+// create, that transaction also vacates a row still on the destination (ADR-0045), so the
+// file there gets its own ID. The copies stay.
 //
 // Refused, changing nothing: an op ID no intent can have (sqlstore.ErrBadIntent), an open
 // intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and any kind but a save or a
@@ -55,7 +56,7 @@ func Resolve(ctx context.Context, r Recovery, opID string) (Resolution, error) {
 		}
 		attrs := []slog.Attr{slog.String("op_id", opID), slog.String("kind", in.Kind), slog.Bool("temp_removed", res.TempRemoved)}
 		r.Audit.Record(ctx, "intent.resolving", attrs...)
-		if err := r.DB.Resolve(ctx, opID); err != nil {
+		if err := r.DB.Resolve(ctx, opID, time.Now()); err != nil {
 			return err
 		}
 		r.Audit.Record(ctx, "intent.resolved", attrs...)
