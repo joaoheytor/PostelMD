@@ -120,13 +120,13 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
 - `postelmd intents list` and `postelmd intents resolve <op-id>`, offline commands for the
   operations a crash interrupted (intents, data format 2). `list` shows each one's op ID,
   kind, state, time and its folder of copies in `.postelmd/recovery/`. `resolve` ends a
-  flagged save (one that found another program changing the note meanwhile) once you have
-  kept what you want from the copies. It runs the vault check a start runs first. It removes
-  the temp file only after a copy of it is in `recovery/<op-id>/`, and keeps the copies. It
-  writes `intent.resolving` and `intent.resolved` audit records, and lets the scan track the
-  note's path again. It refuses an open intent, which the next start finishes, and any kind
-  but a save (create, move, delete, restore), which later releases learn to resolve
-  (ADR-0044). See the
+  flagged save or create (one that found another program changing the note meanwhile) once
+  you have kept what you want from the copies. It runs the vault check a start runs first. It
+  removes the temp file only after a copy of it is in `recovery/<op-id>/`, and keeps the
+  copies. It writes `intent.resolving` and `intent.resolved` audit records, and lets the scan
+  track the note's path again. It refuses an open intent, which the next start finishes, and
+  any kind but a save or a create (move, delete, restore), which later releases learn to
+  resolve (ADR-0044). See the
   runbook's "Flagged intents: list and resolve".
 - Saves are crash-safe under a durable intent (data format 2, ADR-0033). A save, and a
   restore from history, records what it is about to write in `app.db` before it touches the
@@ -139,6 +139,15 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   that fails and can't end its intent (a failed `fsync` after it replaced the note, a
   database error) leaves it for the next start, and until then every save of that note answers `503` (the
   runbook's "A note answers 503 until a restart"); so does a note a flagged intent names.
+- New notes are crash-safe under a durable intent too (data format 2, ADR-0033). A create
+  records the new note's path and hash in `app.db` before it writes, and gives the note its
+  file ID (generation 1) in the same transaction that ends the intent, instead of waiting for
+  the scan. After a crash or power loss at any step, the next start finishes it (the note is
+  there with its ID) or undoes it (no note), and a note another program created at that path
+  meanwhile is left as it is, with PostelMD's content kept in `.postelmd/recovery/` when the
+  two differ. A create still answers `409` if anything is at the path, unless an unfinished
+  or flagged intent names it: then it answers `503`. A create that fails after it wrote the
+  note leaves the note to the next start: until then creating or saving it answers `503`.
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as

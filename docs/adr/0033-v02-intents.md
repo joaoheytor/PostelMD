@@ -319,4 +319,6 @@ adds the crash test for its rows, under the process-kill and power-loss models.
 ## Clarifications
 - **2026-11-18, how the operator decides.** See
   [ADR-0044](0044-resolving-a-flagged-intent-offline.md) (`postelmd intents resolve`).
+- **2026-11-28, resolving a flagged create.** See
+  [ADR-0045](0045-resolving-a-flagged-create.md).
 

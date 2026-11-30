@@ -3,7 +3,6 @@
 package intents
 
 import (
-	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,8 +43,10 @@ func TestInterferenceIsFlaggedAndAudited(t *testing.T) {
 // store refuses to write one, so only store/sql's tests can make it.)
 func TestAKindWithNoRecoveryYetIsFlagged(t *testing.T) {
 	e := newEnv(t)
-	sum := sha256.Sum256([]byte("new"))
-	must(t, e.db.Begin(ctx, opA, sqlstore.CreateIntent{Path: "notes/b.md", NewSHA256: sum[:]}, t0))
+	r := e.row()
+	must(t, e.db.Begin(ctx, opA, sqlstore.MoveIntent{From: "notes/a.md", To: "notes/b.md", Device: r.Stat.Device,
+		Inode: r.Stat.Inode, Files: []sqlstore.Affected{{ID: r.ID, Generation: r.Generation, Path: "notes/a.md"}},
+		Mechanism: sqlstore.MechanismNoReplace}, t0))
 	e.write(e.temp(), "new")
 	e.recover()
 	if in, ok := e.intent(); !ok || !in.Flagged || e.copies()["temp"] != "new" {

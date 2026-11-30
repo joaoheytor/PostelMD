@@ -1,8 +1,9 @@
 package vault
 
-// The filesystem steps of a save under an intent (ADR-0033's save, run by internal/intents
-// under Locked): the check's read with its stat, the temp named by the op ID, and its rename
-// onto the note. The re-stat is StatPath, the syncs SyncSaved, the temp's removal RemoveTemp.
+// The filesystem steps of a save or a create under an intent (ADR-0033's save and create, run
+// by internal/intents under Locked): the check's read with its stat, the temp named by the op
+// ID, and its rename onto the note (a create's never replaces anything). The re-stat is
+// StatPath, the syncs SyncSaved, the temp's removal RemoveTemp.
 
 import (
 	"errors"
@@ -51,4 +52,25 @@ func (v *Vault) RenameTemp(name, p string) error {
 		return err
 	}
 	return notFound(v.root.Rename(TmpDir+"/"+name, p))
+}
+
+// NewFilePerm is a created note's permission bits, as Create gives them.
+const NewFilePerm = newFilePerm
+
+// CheckNewPath refuses a path a create can't make, as Create does: a reserved path is
+// ErrNotFound, a part longer than the filesystem takes ErrNameTooLong. A create checks it
+// before it begins its intent, so no intent names such a path.
+func CheckNewPath(p string) error { return checkNewPath(p) }
+
+// RenameTempNew renames the temp named name onto p, which must be absent: it never replaces
+// anything (RENAME_NOREPLACE). Something at p is ErrExists, a missing folder ErrNotFound, as
+// for Create.
+func (v *Vault) RenameTempNew(name, p string) error {
+	if err := checkTemp(name); err != nil {
+		return err
+	}
+	if err := checkNewPath(p); err != nil {
+		return err
+	}
+	return existsOrNotFound(v.root.RenameNoReplace(TmpDir+"/"+name, p))
 }

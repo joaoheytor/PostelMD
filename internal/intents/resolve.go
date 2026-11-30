@@ -20,14 +20,17 @@ type Resolution struct {
 }
 
 // Resolve ends the flagged intent opID: the operator decided (ADR-0044; postelmd intents
-// resolve, with the server stopped and the vault checked). A save's temp is removed only once
-// a copy of it is durable in recovery/<op-id>/ (a copy with the same bytes is that copy;
-// otherwise the temp is copied first), so no edit is lost; then the intent's row goes
-// (sqlstore.DB.Resolve), and the next scan decides its paths as any others. The copies stay.
+// resolve, with the server stopped and the vault checked). A save's or a create's temp is
+// removed only once a copy of it is durable in recovery/<op-id>/ (a copy with the same bytes
+// is that copy; otherwise the temp is copied first), so no edit is lost; then the intent's
+// row goes (sqlstore.DB.Resolve), and the next scan decides its paths as any others. For a
+// create, that transaction also vacates a row still on the destination (ADR-0045), so the
+// file there gets its own ID. The copies stay.
 //
 // Refused, changing nothing: an op ID no intent can have (sqlstore.ErrBadIntent), an open
-// intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and any kind but a save
-// (sqlstore.ErrResolveKind; each later slice extends resolve for its kind). intent.resolving is audited before the transaction and
+// intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and any kind but a save or a
+// create (sqlstore.ErrResolveKind; each later slice extends resolve for its kind).
+// intent.resolving is audited before the transaction and
 // intent.resolved after it commits. Each step leaves a flagged intent whose temp is there or
 // gone with its copy kept, so a crash anywhere is undone by running it again.
 func Resolve(ctx context.Context, r Recovery, opID string) (Resolution, error) {
@@ -53,7 +56,7 @@ func Resolve(ctx context.Context, r Recovery, opID string) (Resolution, error) {
 		}
 		attrs := []slog.Attr{slog.String("op_id", opID), slog.String("kind", in.Kind), slog.Bool("temp_removed", res.TempRemoved)}
 		r.Audit.Record(ctx, "intent.resolving", attrs...)
-		if err := r.DB.Resolve(ctx, opID); err != nil {
+		if err := r.DB.Resolve(ctx, opID, time.Now()); err != nil {
 			return err
 		}
 		r.Audit.Record(ctx, "intent.resolved", attrs...)

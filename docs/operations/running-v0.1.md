@@ -833,7 +833,7 @@ each with an `op_id`. Something other than PostelMD changed a note while PostelM
 writing it (another program, a sync tool, a restore over a running server). PostelMD kept
 what was there in `.postelmd/recovery/<op-id>/` (`temp`, PostelMD's edit; `target`, the note
 as the other writer left it), and leaves the note alone: the scan doesn't track its path,
-and a save of it answers `503`, until you decide. It keeps serving everything else.
+and a save or create of it answers `503`, until you decide. It keeps serving everything else.
 
 With the server stopped (the block in
 [Database lost](#database-lost-or-the-vault-marker-doesnt-match), with `set -- intents list`,
@@ -847,7 +847,9 @@ then `set -- intents resolve <op-id>`):
 2. Compare the note in the vault with the copies, and keep what you want: copy `temp` over
    the note to keep PostelMD's edit, or leave the note as it is. `target` is the note as it
    was when PostelMD found the interference.
-3. `postelmd intents resolve <op-id>` ends a flagged `save` intent (ADR-0044). It first
+3. `postelmd intents resolve <op-id>` ends a flagged `save` or `create` intent (ADR-0044).
+   A flagged create found another program's file where it created the note: `temp` is
+   PostelMD's new note, `target` the file there. It first
    runs the vault check a start runs, then makes sure `recovery/<op-id>/temp` holds the
    intent's temp (it copies it if not, as `temp-1` if a different `temp` is there already),
    then removes the temp, then the intent. It prints an `intent.resolving` audit record before
@@ -864,10 +866,10 @@ It refuses, changing nothing:
   ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). Without the check,
   resolve could remove a temp that isn't the intent's, and the next correct start would sweep
   the real one;
-- any intent but a `save` (`create`, `move`, `delete`, `restore`): "this kind of intent
-  can't be resolved by this build". These began more than a row (a file, a trash entry), and
-  ending them as a save is ended could orphan a trash entry or let the purge delete restored
-  files. The releases that write these kinds add their own resolve and steps here. Until
+- any intent but a `save` or a `create` (`move`, `delete`, `restore`): "this kind of intent
+  can't be resolved by this build". These began more than a row (a moved item, a trash
+  entry), and ending them as a save is ended could orphan a trash entry or let the purge
+  delete restored files. The releases that write these kinds add their own resolve and steps here. Until
   then, leave the intent flagged: it blocks nothing but its paths' tracking and saves.
 
 The web app doesn't show flagged intents yet
@@ -876,17 +878,20 @@ The web app doesn't show flagged intents yet
 ## A note answers 503 until a restart
 
 Builds with intents only (data format 2). Symptom: saving one note keeps failing with `503`
-("busy, retry") while other notes save, and the log has an error from that note's save just
-before (a failed `fsync`, a full disk, a database error). The save failed and couldn't end
-its intent (most often it had already replaced the note), so the intent stays open: the
-next start's recovery finishes or undoes it (ADR-0033), and until then the note is that
-intent's. PostelMD doesn't record any other change over it, so recovery can tell what
-happened.
+("busy, retry") while other notes save, or creating a note fails with `503`, and the log has
+an error from that note's save or create just before (a failed `fsync`, a full disk, a
+database error). The save or create failed and couldn't end its intent (most often it had
+already written the note), so the intent stays open: the next start's recovery finishes or
+undoes it (ADR-0033), and until then the note is that intent's. PostelMD doesn't record any
+other change over it (a note created this way gets no file ID from the scan yet), so recovery
+can tell what happened.
 
 1. Fix the cause the error names, as in [Disk full](#disk-full-or-permission-errors).
-2. Restart PostelMD. Recovery finishes the save if it had replaced the note (the note keeps
-   that edit), or undoes it if not, and the note saves again. The editor keeps its unsaved
-   changes while it retries, and saves them once the note is free.
+2. Restart PostelMD. Recovery finishes the save or create if it had written the note (the
+   note keeps that edit, and a created note gets its file ID), or undoes it if not, and the
+   note saves again. The editor keeps its unsaved changes while it retries a save, and saves
+   them once the note is free. A create that failed this way isn't retried: once the note
+   is there after the restart, open it.
 3. If the start refuses, see [Start refuses](#start-refuses-intent-recovery). If the note's
    intent is `flagged` (`postelmd intents list`), see
    [Flagged intents](#flagged-intents-list-and-resolve).

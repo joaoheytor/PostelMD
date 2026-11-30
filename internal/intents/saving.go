@@ -8,8 +8,9 @@ import (
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
-// Saving is the vault the API serves once its file IDs are assigned: saves and restores from
-// history go through the Saver, under intents (ADR-0033); everything else is the vault's.
+// Saving is the vault the API serves once its file IDs are assigned: saves, restores from
+// history and creates go through the Saver, under intents (ADR-0033); everything else is the
+// vault's.
 type Saving struct {
 	*vault.Vault
 	Saver *Saver
@@ -18,6 +19,11 @@ type Saving struct {
 // Save is Saver.Save.
 func (s Saving) Save(ctx context.Context, p string, base vault.Rev, content []byte) (vault.Rev, error) {
 	return s.Saver.Save(ctx, p, base, content)
+}
+
+// Create is Saver.Create.
+func (s Saving) Create(ctx context.Context, p string, content []byte) (vault.Rev, error) {
+	return s.Saver.Create(ctx, p, content)
 }
 
 // Restore writes note p's content from commit as a save (ADR-0033: by the save's steps): only
