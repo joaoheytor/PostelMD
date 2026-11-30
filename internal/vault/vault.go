@@ -5,8 +5,8 @@
 // recovery (ADR-0022's table); a restore from the trash removes that folder after its rename,
 // and a crash between them leaves the same empty folder (ADR-0024). All file I/O goes through
 // internal/store/fs, and every path a caller supplies is checked with fs.IsReserved. Once the
-// vault's file IDs are assigned (data format 2), saves and creates run under intents instead
-// (internal/intents, ADR-0033), by the steps in savesteps.go.
+// vault's file IDs are assigned (data format 2), saves, creates and moves run under intents
+// instead (internal/intents, ADR-0033), by the steps in savesteps.go and movesteps.go.
 package vault
 
 import (

@@ -41,7 +41,8 @@ closes. Dates are deliberately omitted (FrankMD lesson: every estimate was low; 
         errors (no fallback, no retried `fsync`). The rest of this list lands with the feature
         that needs it (v0.2 and later):
       - **structure:** crash after a folder rename and before the DB commit, with two identical
-        notes inside (IDs must be preserved by the structural intent); crashes at every step of
+        notes inside (IDs must be preserved by the structural intent; done for moves:
+        `TestMoveCrashEverywhere`'s folder holds two); crashes at every step of
         create, delete, atomic rename and `link`/`unlink`, each reaching its table's outcome;
         a crash at each phase of a **folder delete** (`moving`, after the `mkdir`, `trashed`, a
         half-done purge); every row of every table, including "appeared externally", and a
@@ -222,9 +223,16 @@ The order after v0.1 is a starting point; the MVP's findings decide it.
     absent or created with a new ID at generation 1; `TestCreateCrashInItsRace` reaches the
     rows an outside writer's file at the destination leaves; the same-inode rows are
     `TestRecoverACreate`'s);
-  - move, delete (with ADR-0022's power-loss duplicate), restore from the trash and the
-    purge (`trashed` → `purging` committed before the first removal; a restore of a
-    `purging` record is `409`), crashed at every step, reach ADR-0003's rows;
+  - a move of a file or a folder crashed at every step reaches ADR-0033's Move rows (and
+    the power-loss duplicate) (done in `internal/intents`: `TestMoveCrashEverywhere` kills a
+    move at each vault step and each database commit, under both models, the power loss
+    kept in place so each item keeps its inode, and the next start leaves every row at the
+    source as it was, or at the destination with its ID and generation + 1;
+    `TestMoveCrashInItsRace` reaches the `409` race's row; `TestRecoverAMove` builds every
+    row, `TestMoveTable` the folder's "same inode / same inode", which no disk can show);
+  - delete (with ADR-0022's power-loss duplicate), restore from the trash and the purge
+    (`trashed` → `purging` committed before the first removal; a restore of a `purging`
+    record is `409`), crashed at every step, reach ADR-0003's rows;
   - every transaction that begins, completes, drops or flags an intent, or changes a trash
     record's state, killed before its commit leaves `app.db` as it was, and killed after it
     as a run that wasn't killed leaves it (done in `internal/store/sql`:

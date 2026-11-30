@@ -1,7 +1,8 @@
 # ADR-0033: v0.2 intents: saves, creates and structural operations
 
 - **Status:** Accepted (with the intents slice's first part, the intents table and its store
-  API, the first code that depends on it)
+  API, the first code that depends on it); for a move, the first clause of its **Flag**
+  bullet (what a flag copies) is superseded by [ADR-0046](0046-resolving-a-flagged-move.md)
 - **Date:** 2026-11-12; the slice's open points settled 2026-11-18, before acceptance
 
 ## Context
@@ -321,4 +322,6 @@ adds the crash test for its rows, under the process-kill and power-loss models.
   [ADR-0044](0044-resolving-a-flagged-intent-offline.md) (`postelmd intents resolve`).
 - **2026-11-28, resolving a flagged create.** See
   [ADR-0045](0045-resolving-a-flagged-create.md).
+- **2026-11-30, resolving a flagged move, and what a flagged move copies.** See
+  [ADR-0046](0046-resolving-a-flagged-move.md).
 

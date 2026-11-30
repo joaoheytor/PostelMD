@@ -65,6 +65,9 @@ func (r *Root) SyncFile(string) error { return errors.ErrUnsupported }
 // Stat is unsupported on this platform.
 func (r *Root) Stat(string) (Stat, error) { return Stat{}, errors.ErrUnsupported }
 
+// Lstat is unsupported on this platform.
+func (r *Root) Lstat(string) (Stat, bool, error) { return Stat{}, false, errors.ErrUnsupported }
+
 // Hash is unsupported on this platform.
 func (r *Root) Hash(context.Context, string) (Stat, [32]byte, error) {
 	return Stat{}, [32]byte{}, errors.ErrUnsupported

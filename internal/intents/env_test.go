@@ -37,10 +37,18 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, map[string]string{"notes/a.md": "base"})
+}
+
+// newEnvWith is an env whose vault holds files (path to content), each with its ID assigned.
+func newEnvWith(t *testing.T, files map[string]string) *env {
+	t.Helper()
 	e := &env{t: t, dir: filepath.Join(t.TempDir(), "vault"), state: filepath.Join(t.TempDir(), "state")}
 	must(t, os.MkdirAll(filepath.Join(e.dir, "notes"), 0o700))
 	must(t, os.Mkdir(e.state, 0o700))
-	e.write("notes/a.md", "base")
+	for p, content := range files {
+		e.write(p, content)
+	}
 	e.open()
 	obs, err := e.v.Survey(ctx)
 	must(t, err)

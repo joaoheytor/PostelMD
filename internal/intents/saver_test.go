@@ -16,11 +16,12 @@ import (
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
-// begins records the save and create intents a Saver begins.
+// begins records the save, create and move intents a Saver begins.
 type begins struct {
 	SaveStore
 	got     []sqlstore.SaveIntent
 	created []sqlstore.CreateIntent
+	moved   []sqlstore.MoveIntent
 }
 
 func (b *begins) Begin(ctx context.Context, opID string, p sqlstore.Payload, now time.Time) error {
@@ -29,6 +30,8 @@ func (b *begins) Begin(ctx context.Context, opID string, p sqlstore.Payload, now
 		b.got = append(b.got, p)
 	case sqlstore.CreateIntent:
 		b.created = append(b.created, p)
+	case sqlstore.MoveIntent:
+		b.moved = append(b.moved, p)
 	}
 	return b.SaveStore.Begin(ctx, opID, p, now)
 }

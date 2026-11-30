@@ -25,11 +25,14 @@ type Resolution struct {
 // is that copy; otherwise the temp is copied first), so no edit is lost; then the intent's
 // row goes (sqlstore.DB.Resolve), and the next scan decides its paths as any others. For a
 // create, that transaction also vacates a row still on the destination (ADR-0045), so the
-// file there gets its own ID. The copies stay.
+// file there gets its own ID; for a move, which has no temp, every row on its destination and
+// under it (ADR-0046), so the scan matches each file there to its own row by rule 1, or gives
+// it a new ID, and the rows under its source stay as they are. The copies stay.
 //
 // Refused, changing nothing: an op ID no intent can have (sqlstore.ErrBadIntent), an open
-// intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and any kind but a save or a
-// create (sqlstore.ErrResolveKind; each later slice extends resolve for its kind).
+// intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and a delete, a restore or a
+// kind it doesn't know (sqlstore.ErrResolveKind; each later slice extends resolve for its
+// kind).
 // intent.resolving is audited before the transaction and
 // intent.resolved after it commits. Each step leaves a flagged intent whose temp is there or
 // gone with its copy kept, so a crash anywhere is undone by running it again.
