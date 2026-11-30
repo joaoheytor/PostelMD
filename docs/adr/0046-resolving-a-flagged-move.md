@@ -1,6 +1,8 @@
 # ADR-0046: Resolving a flagged move
 
-- **Status:** Accepted (with ADR-0033's moves slice, the first code that depends on it)
+- **Status:** Accepted (with ADR-0033's moves slice, the first code that depends on it); the
+  opening of its "What ending does, per kind" bullet (save, create and move only) is
+  superseded by [ADR-0047](0047-resolving-a-flagged-delete.md)
 - **Date:** 2026-11-30
 
 ## Context

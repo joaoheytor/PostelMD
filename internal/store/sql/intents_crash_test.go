@@ -149,7 +149,13 @@ func intentCases() map[string]intentCase {
 		// The resolve of a move vacates the rows and holds under its destination in the same
 		// transaction (ADR-0046).
 		"move-resolve": {"resolve", then(staleIn("archive"), move, flagged(opA)), func(ctx context.Context, db *DB) error { return db.Resolve(ctx, opA, t0) }},
-		"purge-begin":  {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
+		// The resolve of a delete found in the trash tombstones its rows, releases the holds
+		// under it and trashes its record; one not found removes the record (ADR-0047).
+		"delete-resolve-applied": {"resolve", then(holdUnderNotes, del, flagged(stamp)),
+			func(ctx context.Context, db *DB) error { return db.ResolveDelete(ctx, stamp, true, t0) }},
+		"delete-resolve-not-applied": {"resolve", then(holdUnderNotes, del, flagged(stamp)),
+			func(ctx context.Context, db *DB) error { return db.ResolveDelete(ctx, stamp, false, t0) }},
+		"purge-begin": {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
 		"purge-drop": {"trash-drop", func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) },
 			func(ctx context.Context, db *DB) error { return db.DropTrashRecord(ctx, purged, "purging") }},
 	}

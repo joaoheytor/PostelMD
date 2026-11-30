@@ -230,9 +230,18 @@ The order after v0.1 is a starting point; the MVP's findings decide it.
     source as it was, or at the destination with its ID and generation + 1;
     `TestMoveCrashInItsRace` reaches the `409` race's row; `TestRecoverAMove` builds every
     row, `TestMoveTable` the folder's "same inode / same inode", which no disk can show);
-  - delete (with ADR-0022's power-loss duplicate), restore from the trash and the purge
-    (`trashed` → `purging` committed before the first removal; a restore of a `purging`
-    record is `409`), crashed at every step, reach ADR-0003's rows;
+  - a delete of a file or a folder crashed at every step reaches ADR-0033's Delete rows
+    (with ADR-0022's power-loss duplicate) (done in `internal/intents`:
+    `TestDeleteCrashEverywhere` kills a delete at each vault step and each database commit,
+    under both models, the power loss kept in place so each item keeps its inode, and the
+    next start leaves the item at its path with its rows and no record, or in the trash with
+    its IDs tombstoned and a `trashed` record; `TestDeleteCrashInItsRace` reaches the
+    `EEXIST` on the stamp folder's `mkdir`; `TestRecoverADelete` builds every row,
+    `TestDeleteTable` the folder's "same / present / same", which no disk can show;
+    `TestDeleteRecoveryCrashEverywhere` kills recovery itself, twice);
+  - restore from the trash and the purge (`trashed` → `purging` committed before the first
+    removal; a restore of a `purging` record is `409`), crashed at every step, reach
+    ADR-0033's rows;
   - every transaction that begins, completes, drops or flags an intent, or changes a trash
     record's state, killed before its commit leaves `app.db` as it was, and killed after it
     as a run that wasn't killed leaves it (done in `internal/store/sql`:

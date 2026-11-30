@@ -120,14 +120,16 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
 - `postelmd intents list` and `postelmd intents resolve <op-id>`, offline commands for the
   operations a crash interrupted (intents, data format 2). `list` shows each one's op ID,
   kind, state, time and its folder of copies in `.postelmd/recovery/`. `resolve` ends a
-  flagged save, create or move (one that found another program changing the note or folder
-  meanwhile) once you have kept what you want from the copies. It runs the vault check a
+  flagged save, create, move or delete (one that found another program changing the note or
+  folder meanwhile) once you have kept what you want from the copies. It runs the vault check a
   start runs first. It removes the temp file only after a copy of it is in
   `recovery/<op-id>/`, and keeps the copies. It writes `intent.resolving` and
   `intent.resolved` audit records, and lets the scan track the paths again; after a move,
-  each file at the destination keeps its own file ID only if it is the same file (ADR-0046).
-  It refuses an open intent, which the next start finishes, and a delete or a restore, which
-  later releases learn to resolve (ADR-0044). See the
+  each file at the destination keeps its own file ID only if it is the same file (ADR-0046);
+  a delete counts as done only if the deleted item is in the trash, and is then listed there
+  with 7 days before the purge counted from the resolve (ADR-0047).
+  It refuses an open intent, which the next start finishes, and a restore from the trash,
+  which a later release learns to resolve (ADR-0044). See the
   runbook's "Flagged intents: list and resolve".
 - Saves are crash-safe under a durable intent (data format 2, ADR-0033). A save, and a
   restore from history, records what it is about to write in `app.db` before it touches the
@@ -159,6 +161,17 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   before (`409` onto anything, `404`, `400` into itself), except `503` when an unfinished or
   flagged intent names a path under its source or destination; and while a move's intent is
   unfinished, saving or creating a note under either answers `503` too.
+- Deleting a note or folder is crash-safe under a durable intent too (data format 2,
+  ADR-0033). A delete records the item and the file ID of every note in it, with a trash
+  record, in `app.db` before it moves the item into the trash, and ends the notes' IDs in the
+  same transaction that ends the intent. After a crash or power loss at any step, the next
+  start finishes it (the item is in the trash and listed) or undoes it (the item is where it
+  was, with its IDs). The trash list now reads those records, newest first, with the time
+  each item will be removed by the purge (`removesAt`, not shown in the web app yet; the
+  purge itself comes later): an item moved into or out of the trash by hand no longer shows,
+  and one still being deleted can't be restored (`409`). A delete answers `503` when an
+  unfinished or flagged intent names a path under the item, or, once, when a folder with its
+  trash stamp appeared in the trash meanwhile (retry it).
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as

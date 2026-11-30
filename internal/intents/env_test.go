@@ -111,9 +111,12 @@ func (e *env) read(p string) string {
 }
 
 // copies returns recovery/<op-id>/'s files and their content.
-func (e *env) copies() map[string]string {
+func (e *env) copies() map[string]string { return e.copiesOf(opA) }
+
+// copiesOf is copies for the op ID opID (a delete's is its stamp).
+func (e *env) copiesOf(opID string) map[string]string {
 	out := map[string]string{}
-	dir := filepath.Join(e.state, "recovery", opA)
+	dir := filepath.Join(e.state, "recovery", opID)
 	entries, _ := os.ReadDir(dir)
 	for _, d := range entries {
 		b, err := os.ReadFile(filepath.Join(dir, d.Name())) //nolint:gosec // G304: the test's own state

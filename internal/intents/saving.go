@@ -9,8 +9,9 @@ import (
 )
 
 // Saving is the vault the API serves once its file IDs are assigned: saves, restores from
-// history, creates and moves go through the Saver, under intents (ADR-0033); everything else
-// is the vault's.
+// history, creates, moves and deletes go through the Saver, under intents (ADR-0033), the
+// trash list reads the trash records, and a restore from the trash checks its record first;
+// everything else is the vault's.
 type Saving struct {
 	*vault.Vault
 	Saver *Saver
@@ -29,6 +30,21 @@ func (s Saving) Create(ctx context.Context, p string, content []byte) (vault.Rev
 // Move is Saver.Move.
 func (s Saving) Move(ctx context.Context, from, to string) error {
 	return s.Saver.Move(ctx, from, to)
+}
+
+// Delete is Saver.Delete.
+func (s Saving) Delete(ctx context.Context, p string) (string, error) {
+	return s.Saver.Delete(ctx, p)
+}
+
+// ListTrash is Saver.ListTrash: the list read from the trash records.
+func (s Saving) ListTrash(max int) ([]vault.TrashItem, bool, error) {
+	return s.Saver.ListTrash(context.Background(), max)
+}
+
+// RestoreTrashed is Saver.RestoreTrashed.
+func (s Saving) RestoreTrashed(ctx context.Context, id, folder, name string) (string, error) {
+	return s.Saver.RestoreTrashed(ctx, id, folder, name)
 }
 
 // Restore writes note p's content from commit as a save (ADR-0033: by the save's steps): only

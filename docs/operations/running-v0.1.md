@@ -64,7 +64,7 @@ Nothing important lives anywhere else:
 | `.postelmd/` | Credentials (password hash), the session secret, `config.yaml` if you wrote one; from `:main` after PR #175, `app.db` (with `app.db-wal` and `app.db-shm` while it runs), the database; from `:main` with the file-identity tables, `pre-migrate-<from>-<to>.db` (the database as it was before an upgrade from version `<from>` to `<to>`, such as `pre-migrate-1-2.db`) and `post-migration-started-<from>-<to>` (a record that the upgrade finished): keep both with `app.db` |
 | `.postelmd/rollback-<time>/` | Written by `db rollback` (any data format): the database it replaced, with its `-wal` and `-shm`, and the pre-migration copy it restored from |
 | `.postelmd/damaged-<time>/` | From data format 2: the database files `db rebuild` moved aside (and any `attempt-<n>/` it made); the only copy of the old file IDs |
-| `.postelmd/recovery/` | From data format 2: `rebuild-<time>/` holds the unfinished saves `db rebuild` kept; `<op-id>/` (32 hex digits) holds what the start kept of a save that didn't finish: `temp`, the edit, when the note had changed outside PostelMD meanwhile (a warning in the log names the op ID), or `temp` and `target` (`source` and `destination` for a move) for an operation flagged as interference (an error and an `intent.flagged` audit event name it; the note stays as it is until you decide, then `postelmd intents resolve`: see [Flagged intents](#flagged-intents-list-and-resolve)). Copy back what you want to keep. ADR-0033 removes them after 7 days; until the purge job ships, they stay until you remove them |
+| `.postelmd/recovery/` | From data format 2: `rebuild-<time>/` holds the unfinished saves `db rebuild` kept; `<op-id>/` (32 hex digits, or a delete's trash stamp) holds what the start kept of a save that didn't finish: `temp`, the edit, when the note had changed outside PostelMD meanwhile (a warning in the log names the op ID), or `temp` and `target` (`source` and `destination` for a move, `source` and `entry` for a delete) for an operation flagged as interference (an error and an `intent.flagged` audit event name it; the note stays as it is until you decide, then `postelmd intents resolve`: see [Flagged intents](#flagged-intents-list-and-resolve)). Copy back what you want to keep. ADR-0033 removes them after 7 days; until the purge job ships, they stay until you remove them |
 | `.postelmd/rebuild.intent` | Only while a `db rebuild` is unfinished: back it up with the rest, and restore it with them, so the restored instance finishes that rebuild |
 
 If you adopted a folder with `-v ~/notes:/data/vaults/notes`, back up `~/notes` too: it
@@ -754,6 +754,12 @@ An empty time-named folder in the trash is what a crash during a delete or a res
 the note is wherever the trash view and the tree show it, and the folder can be removed. The trash is never emptied
 automatically. Delete old entries by hand when you're sure.
 
+From data format 2 (builds with intents), the trash list reads the database's trash records,
+not the folder ([ADR-0033](../adr/0033-v02-intents.md)): an item moved into
+`.postelmd-trash/` by hand has no record, so it isn't listed and can't be restored from the
+web app (move it back by hand as above); an item moved out by hand, or restored, leaves the
+list. The automatic purge after 7 days isn't in these builds yet.
+
 ## Disk full, or permission errors
 
 Symptom: the note never reaches "Saved"; the browser keeps retrying.
@@ -833,10 +839,12 @@ each with an `op_id`. Something other than PostelMD changed a note while PostelM
 writing it (another program, a sync tool, a restore over a running server). PostelMD kept
 what was there in `.postelmd/recovery/<op-id>/` (`temp`, PostelMD's edit; `target`, the note
 as the other writer left it; for a move, `source` and `destination`, each a file there, and
-nothing for a folder, which stays in the vault as it is), and leaves the note alone: the
-scan doesn't track its path (for a move, every path under its source and its destination),
-and a save, create or move of it answers `503`, until you decide. It keeps serving
-everything else.
+nothing for a folder, which stays in the vault as it is; for a delete, `source`, the file at
+the note's path, and `entry`, the file in the trash under the delete's stamp, and nothing for
+a folder), and leaves the note alone: the scan doesn't track its path (for a move, every path
+under its source and its destination; for a delete, every path under the deleted item), and a
+save, create, move or delete of it answers `503`, until you decide. A flagged delete's item
+isn't in the trash list and can't be restored until then. It keeps serving everything else.
 
 With the server stopped (the block in
 [Database lost](#database-lost-or-the-vault-marker-doesnt-match), with `set -- intents list`,
@@ -850,8 +858,17 @@ then `set -- intents resolve <op-id>`):
 2. Compare the note in the vault with the copies, and keep what you want: copy `temp` over
    the note to keep PostelMD's edit, or leave the note as it is. `target` is the note as it
    was when PostelMD found the interference.
-3. `postelmd intents resolve <op-id>` ends a flagged `save`, `create` or `move` intent
-   (ADR-0044). A flagged create found another program's file where it created the note:
+3. `postelmd intents resolve <op-id>` ends a flagged `save`, `create`, `move` or `delete`
+   intent (ADR-0044). A delete's op ID is its trash stamp (`20261110T143005.123456789Z`). A
+   flagged delete found the note or folder somewhere other than its path or the trash, or
+   something else at its path or under its name in the trash. Resolve looks in the trash: if
+   the deleted item is there, the delete counts as done (it is listed in the trash from then
+   on, with 7 days before the purge counted from the resolve, and its file IDs end); if not,
+   the delete didn't happen (nothing is listed, and the notes keep their IDs wherever they
+   are). It moves no file either way. If the item is both at its path and in the trash (one
+   file under two names), resolve refuses ("both at its path and in the trash"): remove the
+   name you don't want (`rm` of either path; it is the same file), then resolve again
+   (ADR-0047). A flagged create found another program's file where it created the note:
    `temp` is PostelMD's new note, `target` the file there. A flagged move found the note or
    folder it was moving somewhere else, or something else in its place (another program
    moved or replaced it). A move writes no temp and removes nothing, so every file is still
@@ -876,11 +893,10 @@ It refuses, changing nothing:
   ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). Without the check,
   resolve could remove a temp that isn't the intent's, and the next correct start would sweep
   the real one;
-- a `delete` or a `restore` intent: "this kind of intent can't be resolved by this build".
-  These began a trash record too, and ending them as a save is ended could orphan a trash
-  entry or let the purge delete restored files. The releases that write these kinds add
-  their own resolve and steps here. Until then, leave the intent flagged: it blocks nothing
-  but its paths' tracking and saves.
+- a `restore` intent: "this kind of intent can't be resolved by this build". It began a
+  trash record change too, and ending it as a save is ended could let the purge delete
+  restored files. The release that writes it adds its own resolve and steps here. Until
+  then, leave the intent flagged: it blocks nothing but its paths' tracking and saves.
 
 The web app doesn't show flagged intents yet
 ([#199](https://github.com/joaoheytor/PostelMD/issues/199)).
@@ -892,7 +908,10 @@ Builds with intents only (data format 2). Symptom: saving one note keeps failing
 an error from that note's save or create just before (a failed `fsync`, a full disk, a
 database error). The same goes for a move or rename: after one fails this way, saving,
 creating or moving anything under its source or its destination answers `503` (for a
-folder, every note in it). The operation failed and couldn't end its intent (most often it
+folder, every note in it); and for a delete, everything under the deleted item. A delete can
+also answer `503` once on its own, when a folder with its trash stamp appeared in the trash
+between its choice and its `mkdir` (made outside PostelMD): retry it, and it takes the next
+stamp. The operation failed and couldn't end its intent (most often it
 had already written the note or renamed the item), so the intent stays open: the next
 start's recovery finishes or undoes it (ADR-0033), and until then those paths are that
 intent's. PostelMD doesn't record any other change over them (a note created or moved this
