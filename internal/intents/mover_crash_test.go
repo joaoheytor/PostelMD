@@ -41,16 +41,14 @@ func TestMoveCrashEverywhere(t *testing.T) {
 				e, disk, before, answered = crashMove(t, c, n, "", nil)
 				both := e.loseInPlace(t, disk, c)
 				t.Run(c.name+"/power loss after", func(t *testing.T) { e.checkMoveRecovered(t, c, before, answered, both && c.folder) })
-				// A failed step returns before the loop counts it: these guards only matter
-				// when everything passed.
-				if n != moveSteps && !t.Failed() {
+				if n != moveSteps {
 					t.Fatalf("%s: %d steps, want %d; the loop isn't killing every step", c.name, n, moveSteps)
 				}
 				// A file under two names is the table's "same inode / same inode" row, rolled
 				// forward; a folder's second copy, written as Materialize writes it, has
 				// another inode: the "another inode / same inode" row (a folder can't have two
 				// names on disk, so its "same / same" flag is TestMoveTable's).
-				if !bothAny && !t.Failed() {
+				if !bothAny {
 					t.Fatalf("%s: no power loss left the item in both places", c.name)
 				}
 				break
