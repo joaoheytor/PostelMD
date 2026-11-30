@@ -1,8 +1,8 @@
 //go:build linux
 
 // Package intents is the operations that run under intents (ADR-0033), and their recovery.
-// Saves (Saver) begin an intent before their first filesystem step and end it once the
-// result is recorded. At start, after the first upgrade and before the sweep and the scan,
+// Saves and creates (Saver) begin an intent before their first filesystem step and end it
+// once the result is recorded. At start, after the first upgrade and before the sweep and the scan,
 // every open intent is judged on the disk and the database and gets the one action its
 // recovery table names: drop, drop keeping the temp, roll forward, or flag. It holds the vault mutex, then each transaction (ADR-0030's lock order).
 // It logs op IDs and kinds, never a path or note content (CLAUDE.md rule 15).
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/joaoheytor/PostelMD/internal/audit"
 	"github.com/joaoheytor/PostelMD/internal/store/fs"
@@ -37,6 +38,7 @@ type Store interface {
 	Drop(ctx context.Context, opID string) error
 	Flag(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
+	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
 	Resolve(ctx context.Context, opID string) error
 }
 
@@ -75,14 +77,21 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 	if noRecoveryYet(in.Kind) {
 		return r.flag(ctx, in, "no recovery for this kind of intent in this build", t, "", true)
 	}
-	if in.Kind != sqlstore.IntentSave {
-		return r.flag(ctx, in, "an unknown kind of intent", t, "", false)
+	switch in.Kind {
+	case sqlstore.IntentSave:
+		var p sqlstore.SaveIntent
+		if err := in.Decode(&p); err != nil {
+			return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
+		}
+		return r.recoverSave(ctx, in, p, t)
+	case sqlstore.IntentCreate:
+		var p sqlstore.CreateIntent
+		if err := in.Decode(&p); err != nil {
+			return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
+		}
+		return r.recoverCreate(ctx, in, p, t)
 	}
-	var p sqlstore.SaveIntent
-	if err := in.Decode(&p); err != nil {
-		return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
-	}
-	return r.recoverSave(ctx, in, p, t)
+	return r.flag(ctx, in, "an unknown kind of intent", t, "", false)
 }
 
 // noRecoveryYet is the one place for the kinds whose recovery hasn't shipped (ADR-0033): their
@@ -91,7 +100,7 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 // format-2 release while it exists.
 func noRecoveryYet(kind string) bool {
 	switch kind {
-	case sqlstore.IntentCreate, sqlstore.IntentMove, sqlstore.IntentDelete, sqlstore.IntentRestore:
+	case sqlstore.IntentMove, sqlstore.IntentDelete, sqlstore.IntentRestore:
 		return true
 	}
 	return false
@@ -116,8 +125,8 @@ func (r Recovery) dropKeeping(ctx context.Context, in sqlstore.Intent, t *Totals
 	if err := sqlstore.KeepIntentCopy(r.State, in.OpID, "temp", r.openTemp(in.OpID)); err != nil {
 		return err
 	}
-	r.Log.Warn("a save that didn't finish was dropped and its edit kept in the state directory's recovery folder: "+
-		"the note had changed outside PostelMD meanwhile (ADR-0033)",
+	r.Log.Warn("a save or create that didn't finish was dropped and its content kept in the state directory's "+
+		"recovery folder: something changed or appeared at its path outside PostelMD meanwhile (ADR-0033)",
 		"op_id", in.OpID, "kind", in.Kind)
 	if err := r.drop(ctx, in.OpID, t); err != nil {
 		return err

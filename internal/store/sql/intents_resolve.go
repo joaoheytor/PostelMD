@@ -15,15 +15,17 @@ var (
 	// ErrIntentOpen: the intent is open, so the start's recovery owns it; only a flagged one is
 	// the operator's to resolve. Nothing was changed.
 	ErrIntentOpen = errors.New("sql: the intent is open, so the next start's recovery ends it; only a flagged intent can be resolved")
-	// ErrResolveKind: the intent isn't a save, the one kind this build can end safely
-	// (ADR-0044). Nothing was changed.
+	// ErrResolveKind: the intent isn't a save or a create, the kinds this build can end
+	// safely (ADR-0044). Nothing was changed.
 	ErrResolveKind = errors.New("sql: this kind of intent can't be resolved by this build; see the runbook (Flagged intents: list and resolve)")
 )
 
 // Resolvable reports whether this build's resolve ends a flagged intent of kind (ADR-0044):
-// only a save. Create, move, delete and restore began more than a row; each later slice
-// extends resolve for its kind with that kind's rule.
-func Resolvable(kind string) bool { return kind == IntentSave }
+// a save or a create, which began nothing but the intent's row and its temp (a create's file,
+// with no row yet, is the scan's once the intent is gone: ADR-0045). Move,
+// delete and restore began more than that; each later slice extends resolve for its kind
+// with that kind's rule.
+func Resolvable(kind string) bool { return kind == IntentSave || kind == IntentCreate }
 
 // ValidOpID reports whether opID has the format kind's op IDs have (32 lower-case hex digits,
 // or a delete's trash stamp) and no control character, which a terminal would act on; list
@@ -33,7 +35,7 @@ func ValidOpID(kind, opID string) bool {
 }
 
 // Resolve ends a flagged intent: the operator decided (ADR-0044, postelmd intents resolve).
-// Only its row goes: a save, the one Resolvable kind, began nothing else. The paths it names
+// Only its row goes: a save or a create, the Resolvable kinds, began nothing else. The paths it names
 // are the scan's again. A bad op ID is ErrBadIntent, an open intent ErrIntentOpen, another
 // kind ErrResolveKind, no intent ErrNoIntent; none changes anything. The caller handles the
 // intent's temp first.

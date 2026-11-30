@@ -9,7 +9,7 @@ import (
 )
 
 // TestResolve: the operator's way out of a flagged intent (postelmd intents resolve,
-// ADR-0044). A flagged save's row goes. An open intent is recovery's (ErrIntentOpen), an op ID
+// ADR-0044). A flagged save's row goes, and a flagged create's. An open intent is recovery's (ErrIntentOpen), an op ID
 // with no intent is ErrNoIntent, and one that isn't 32 hex digits is ErrBadIntent; none
 // changes anything.
 func TestResolve(t *testing.T) {
@@ -31,17 +31,20 @@ func TestResolve(t *testing.T) {
 	if err := db.Resolve(ctx, opA); !errors.Is(err, ErrNoIntent) {
 		t.Fatalf("resolving it again = %v, want ErrNoIntent", err)
 	}
+	must(t, db.Begin(ctx, opB, CreateIntent{Path: "new.md", NewSHA256: sum(5)}, t0))
+	must(t, db.Flag(ctx, opB))
+	must(t, db.Resolve(ctx, opB))
+	noIntent(t, db)
 }
 
-// TestResolveRefusesTheKindsItCantEnd: create, move, delete and restore began more than a
-// row (a trash record, a file on disk), which ending as a drop would orphan or expose to the
-// purge (ADR-0044); this build refuses them, changing nothing.
+// TestResolveRefusesTheKindsItCantEnd: move, delete and restore began more than a row (a
+// trash record, an item moved), which ending as a drop would orphan or expose to the purge
+// (ADR-0044); this build refuses them, changing nothing.
 func TestResolveRefusesTheKindsItCantEnd(t *testing.T) {
 	db, rows := assigned(t)
 	ctx := context.Background()
 	folder := anAssignment(t0).Trash[1].OpID
 	begins := map[string]func() error{
-		opA: func() error { return db.Begin(ctx, opA, CreateIntent{Path: "new.md", NewSHA256: sum(5)}, t0) },
 		opB: func() error {
 			return db.Begin(ctx, opB, MoveIntent{From: "a.md", To: "b2.md", Device: 1, Inode: 2,
 				Files: []Affected{affected(rows["a.md"])}, Mechanism: MechanismNoReplace}, t0)
@@ -66,17 +69,18 @@ func TestResolveRefusesTheKindsItCantEnd(t *testing.T) {
 	}
 	ins, err := db.Intents(ctx)
 	must(t, err)
-	if len(ins) != 4 || recordState(t, db, stamp) != "moving" || recordState(t, db, folder) != "restoring" {
-		t.Fatalf("intents %d, records %q %q; want all four flagged intents and their records kept", len(ins),
+	if len(ins) != 3 || recordState(t, db, stamp) != "moving" || recordState(t, db, folder) != "restoring" {
+		t.Fatalf("intents %d, records %q %q; want all three flagged intents and their records kept", len(ins),
 			recordState(t, db, stamp), recordState(t, db, folder))
 	}
 }
 
-// TestResolvable: this build resolves only a save. The four kinds that begin more than a row
-// aren't, and neither is a kind it doesn't know (migration 0003's CHECK keeps one out of its
-// table, so internal/intents tests that refusal through a wrapped store).
+// TestResolvable: this build resolves a save and a create, which began nothing but a row and
+// a temp (ADR-0045). The three kinds that begin more than that aren't, and neither is a kind
+// it doesn't know (migration 0003's CHECK keeps one out of its table, so internal/intents
+// tests that refusal through a wrapped store).
 func TestResolvable(t *testing.T) {
-	for kind, want := range map[string]bool{IntentSave: true, "rename-tag": false, IntentCreate: false, IntentMove: false,
+	for kind, want := range map[string]bool{IntentSave: true, "rename-tag": false, IntentCreate: true, IntentMove: false,
 		IntentDelete: false, IntentRestore: false} {
 		if Resolvable(kind) != want {
 			t.Errorf("Resolvable(%q) = %v, want %v", kind, !want, want)

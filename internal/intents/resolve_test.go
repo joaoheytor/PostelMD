@@ -106,6 +106,28 @@ func TestResolveRefuses(t *testing.T) {
 	}
 }
 
+// TestResolveAFlaggedCreate: a create is resolved as a save is (ADR-0045): its
+// temp goes once its copy is kept, then its row. The file it named is left as it is, with no
+// row: once the intent is gone, the scan gives it its own ID.
+func TestResolveAFlaggedCreate(t *testing.T) {
+	e := newEnv(t)
+	e.createIntent()
+	e.write("notes/b.md", "other")
+	e.write(e.temp(), "new")
+	must(t, e.db.Flag(ctx, opA))
+	res, err := e.resolve()
+	must(t, err)
+	if _, open := e.intent(); open || !res.TempRemoved || res.Kind != sqlstore.IntentCreate || e.exists(e.temp()) {
+		t.Fatalf("resolution %+v; want the create's intent ended, its temp removed", res)
+	}
+	if c := e.copies(); len(c) != 1 || c["temp"] != "new" || e.read("notes/b.md") != "other" {
+		t.Fatalf("copies %v, b.md %q; want the temp kept, b.md as it was", c, e.read("notes/b.md"))
+	}
+	if _, row := e.rowAt("notes/b.md"); row {
+		t.Fatal("resolve gave b.md a row")
+	}
+}
+
 // TestResolveLeavesATempThatIsntAFile: a temp that is a folder or a symlink holds no edit;
 // it is left for the next start's sweep, which no intent spares any more.
 func TestResolveLeavesATempThatIsntAFile(t *testing.T) {

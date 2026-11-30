@@ -20,14 +20,16 @@ type Resolution struct {
 }
 
 // Resolve ends the flagged intent opID: the operator decided (ADR-0044; postelmd intents
-// resolve, with the server stopped and the vault checked). A save's temp is removed only once
-// a copy of it is durable in recovery/<op-id>/ (a copy with the same bytes is that copy;
-// otherwise the temp is copied first), so no edit is lost; then the intent's row goes
-// (sqlstore.DB.Resolve), and the next scan decides its paths as any others. The copies stay.
+// resolve, with the server stopped and the vault checked). A save's or a create's temp is
+// removed only once a copy of it is durable in recovery/<op-id>/ (a copy with the same bytes
+// is that copy; otherwise the temp is copied first), so no edit is lost; then the intent's
+// row goes (sqlstore.DB.Resolve), and the next scan decides its paths as any others (a
+// create's file, which has no row, gets its own ID). The copies stay.
 //
 // Refused, changing nothing: an op ID no intent can have (sqlstore.ErrBadIntent), an open
-// intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and any kind but a save
-// (sqlstore.ErrResolveKind; each later slice extends resolve for its kind). intent.resolving is audited before the transaction and
+// intent (sqlstore.ErrIntentOpen: the start's recovery owns it), and any kind but a save or a
+// create (sqlstore.ErrResolveKind; each later slice extends resolve for its kind).
+// intent.resolving is audited before the transaction and
 // intent.resolved after it commits. Each step leaves a flagged intent whose temp is there or
 // gone with its copy kept, so a crash anywhere is undone by running it again.
 func Resolve(ctx context.Context, r Recovery, opID string) (Resolution, error) {

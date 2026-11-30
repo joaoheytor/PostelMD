@@ -12,7 +12,7 @@ import (
 )
 
 // kindAs shows every intent as kind: migration 0003's CHECK keeps a kind this build doesn't
-// know out of app.db, and a create, move, delete or restore needs a vault set up for it,
+// know out of app.db, and a move, delete or restore needs a vault set up for it,
 // while what resolve decides from the kind is all these tests check. The store's own tests
 // (TestResolveRefusesTheKindsItCantEnd) check its refusal on real rows.
 type kindAs struct {
@@ -28,13 +28,13 @@ func (k kindAs) Intents(ctx context.Context) ([]sqlstore.Intent, error) {
 	return all, err
 }
 
-// TestResolveRefusesTheKindsItCantEnd: this build resolves only a save (ADR-0044). A create,
-// move, delete or restore began more than a row, and a kind it doesn't know began who knows
-// what (ending its row would stop the sweep sparing its temp), so it refuses them before any
+// TestResolveRefusesTheKindsItCantEnd: this build resolves a save and a create (ADR-0044,
+// ADR-0045). A move, delete or restore began more than a row and a temp, and a kind it
+// doesn't know began who knows what (ending its row would stop the sweep sparing its temp), so it refuses them before any
 // vault I/O: the temp, the copies and the flagged intent stay as they were, and nothing is
 // audited.
 func TestResolveRefusesTheKindsItCantEnd(t *testing.T) {
-	for _, kind := range []string{sqlstore.IntentCreate, sqlstore.IntentMove, sqlstore.IntentDelete, sqlstore.IntentRestore, "rename-tag"} {
+	for _, kind := range []string{sqlstore.IntentMove, sqlstore.IntentDelete, sqlstore.IntentRestore, "rename-tag"} {
 		t.Run(kind, func(t *testing.T) {
 			e := flaggedWithTemp(t, "draft", "")
 			e.wrap = func(s Store) Store { return kindAs{s, kind} }

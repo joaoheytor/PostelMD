@@ -17,7 +17,8 @@ import (
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
-// SaveStore is the database a save works on: a *sqlstore.DB (tests watch its calls).
+// SaveStore is the database a save or a create works on: a *sqlstore.DB (tests watch its
+// calls).
 type SaveStore interface {
 	Intents(ctx context.Context) ([]sqlstore.Intent, error)
 	FileByPath(ctx context.Context, path string) (sqlstore.File, error)
@@ -25,15 +26,17 @@ type SaveStore interface {
 	Begin(ctx context.Context, opID string, p sqlstore.Payload, now time.Time) error
 	Drop(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
+	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
 }
 
-// Saver saves notes under intents (ADR-0033's save) once the vault's file IDs are assigned.
+// Saver saves and creates notes under intents (ADR-0033's save and create; Create is in
+// creator.go) once the vault's file IDs are assigned.
 type Saver struct {
 	db  SaveStore
 	v   *vault.Vault
 	now func() time.Time
 	// newOpID makes an op ID; tests fix it. afterTemp, in tests only, runs after the temp is
-	// durable, before the re-stat.
+	// durable, before the re-stat (a create's, before its rename).
 	newOpID   func() (string, error)
 	afterTemp func()
 }
@@ -131,9 +134,9 @@ func (s *Saver) save(ctx context.Context, p string, base vault.Rev, content []by
 
 // claimed is ErrBusy when an open or flagged intent names note p: its paths are the intent's
 // until the next start's recovery or the operator ends it (ADR-0033's Common rules), so a
-// save never records its bytes as an outside change over it. While the server runs, only a
-// save that failed and couldn't end its intent (an error after its rename, or a failed drop)
-// leaves one. An intent whose payload doesn't decode names no path, as for the scan.
+// save never records its bytes as an outside change over it, and a create never gives it a
+// row. While the server runs, only a save or a create that failed and couldn't end its intent
+// (an error after its rename, or a failed drop) leaves one. An intent whose payload doesn't decode names no path, as for the scan.
 func (s *Saver) claimed(ctx context.Context, p string) error {
 	in, err := s.db.Intents(ctx)
 	if err != nil {
@@ -194,7 +197,7 @@ func (s *Saver) recordOutside(ctx context.Context, row sqlstore.File, b []byte, 
 	return row, nil
 }
 
-// drop ends a save that failed before its rename: its temp removed, then the intent dropped
+// drop ends a save or a create that failed before its rename: its temp removed, then the intent dropped
 // (ADR-0033's drop). cause is the failure the caller answers.
 func (s *Saver) drop(ctx context.Context, opID string, cause error) error {
 	if err := s.v.RemoveTemp(opID); err != nil {

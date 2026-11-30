@@ -1,6 +1,7 @@
 # ADR-0044: Resolving a flagged intent offline
 
-- **Status:** Accepted
+- **Status:** Accepted; the opening of its "What ending does, per kind" bullet (only a save)
+  is superseded by [ADR-0045](0045-resolving-a-flagged-create.md)
 - **Date:** 2026-11-18
 
 ## Context
