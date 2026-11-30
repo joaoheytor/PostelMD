@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package intents is the operations that run under intents (ADR-0033), and their recovery.
-// Saves and creates (Saver) begin an intent before their first filesystem step and end it
+// Saves, creates and moves (Saver) begin an intent before their first filesystem step and end it
 // once the result is recorded. At start, after the first upgrade and before the sweep and the scan,
 // every open intent is judged on the disk and the database and gets the one action its
 // recovery table names: drop, drop keeping the temp, roll forward, or flag. It holds the vault mutex, then each transaction (ADR-0030's lock order).
@@ -39,6 +39,7 @@ type Store interface {
 	Flag(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
+	CompleteMove(ctx context.Context, opID string, stats map[string]sqlstore.FileStat, now time.Time) error
 	Resolve(ctx context.Context, opID string, now time.Time) error
 }
 
@@ -90,6 +91,12 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 			return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
 		}
 		return r.recoverCreate(ctx, in, p, t)
+	case sqlstore.IntentMove:
+		var p sqlstore.MoveIntent
+		if err := in.Decode(&p); err != nil {
+			return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
+		}
+		return r.recoverMove(ctx, in, p, t)
 	}
 	return r.flag(ctx, in, "an unknown kind of intent", t, "", false)
 }
@@ -100,7 +107,7 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 // format-2 release while it exists.
 func noRecoveryYet(kind string) bool {
 	switch kind {
-	case sqlstore.IntentMove, sqlstore.IntentDelete, sqlstore.IntentRestore:
+	case sqlstore.IntentDelete, sqlstore.IntentRestore:
 		return true
 	}
 	return false

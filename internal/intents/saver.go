@@ -17,8 +17,8 @@ import (
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
-// SaveStore is the database a save or a create works on: a *sqlstore.DB (tests watch its
-// calls).
+// SaveStore is the database a save, a create or a move works on: a *sqlstore.DB (tests watch
+// its calls).
 type SaveStore interface {
 	Intents(ctx context.Context) ([]sqlstore.Intent, error)
 	FileByPath(ctx context.Context, path string) (sqlstore.File, error)
@@ -27,16 +27,19 @@ type SaveStore interface {
 	Drop(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
+	FilesUnder(ctx context.Context, root string) ([]sqlstore.File, error)
+	CompleteMove(ctx context.Context, opID string, stats map[string]sqlstore.FileStat, now time.Time) error
 }
 
-// Saver saves and creates notes under intents (ADR-0033's save and create; Create is in
-// creator.go) once the vault's file IDs are assigned.
+// Saver saves, creates and moves notes under intents (ADR-0033's save, create, and move or
+// rename; Create is in creator.go, Move in mover.go) once the vault's file IDs are assigned.
 type Saver struct {
 	db  SaveStore
 	v   *vault.Vault
 	now func() time.Time
 	// newOpID makes an op ID; tests fix it. afterTemp, in tests only, runs after the temp is
-	// durable, before the re-stat (a create's, before its rename).
+	// durable, before the re-stat (a create's, before its rename; a move's, which has no temp,
+	// after its intent, before its rename).
 	newOpID   func() (string, error)
 	afterTemp func()
 }
@@ -132,12 +135,15 @@ func (s *Saver) save(ctx context.Context, p string, base vault.Rev, content []by
 	return vault.RevOf(content), nil
 }
 
-// claimed is ErrBusy when an open or flagged intent names note p: its paths are the intent's
-// until the next start's recovery or the operator ends it (ADR-0033's Common rules), so a
-// save never records its bytes as an outside change over it, and a create never gives it a
-// row. While the server runs, only a save or a create that failed and couldn't end its intent
-// (an error after its rename, or a failed drop) leaves one. An intent whose payload doesn't decode names no path, as for the scan.
-func (s *Saver) claimed(ctx context.Context, p string) error {
+// claimed is ErrBusy when an open or flagged intent names one of paths, a path under one, or
+// a path above one: an intent's paths, and everything under them, are the intent's until the
+// next start's recovery or the operator ends it (ADR-0033's Common rules), so a save never
+// records its bytes as an outside change over it, a create never gives it a row, and a move
+// never takes a folder that holds one, nor puts an item over one. While the server runs, only
+// an operation that failed and couldn't end its intent (an error after its rename, or a
+// failed drop) leaves one. An intent whose payload doesn't decode names no path, as for the
+// scan.
+func (s *Saver) claimed(ctx context.Context, paths ...string) error {
 	in, err := s.db.Intents(ctx)
 	if err != nil {
 		return err
@@ -148,8 +154,10 @@ func (s *Saver) claimed(ctx context.Context, p string) error {
 			continue
 		}
 		for _, r := range roots {
-			if sqlstore.Under(p, r) {
-				return fmt.Errorf("%w: an unfinished operation holds the note until the next start", vault.ErrBusy)
+			for _, p := range paths {
+				if sqlstore.Under(p, r) || sqlstore.Under(r, p) {
+					return fmt.Errorf("%w: an unfinished operation holds the note until the next start", vault.ErrBusy)
+				}
 			}
 		}
 	}

@@ -91,7 +91,61 @@ func TestACreatesRollForwardIsDurable(t *testing.T) {
 	}
 }
 
-// completing runs at when a CompleteSave or a CompleteCreate has committed.
+// TestAMovesRollForwardIsDurable is TestARollForwardIsDurable for a move, of a file and of a
+// folder: a move whose rename landed but whose folder syncs didn't run leaves its intent
+// open, and recovery syncs the destination's folder and the source's before CompleteMove
+// commits, so a power loss then can't leave the rows under a destination the item isn't at.
+// The crash loops start from a durable rename and can't catch a missing sync here.
+func TestAMovesRollForwardIsDurable(t *testing.T) {
+	for _, c := range moveCases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newMoveEnv(t)
+			_ = e.v.Close()
+			disk, err := faultfs.New(e.dir, faultfs.Never)
+			must(t, err)
+			h := &noSync{Disk: disk, on: true}
+			e.v, err = vault.Open(e.dir, fs.WithHook(h))
+			must(t, err)
+			s, _ := e.saver()
+			if err := s.Move(ctx, c.from, c.to); !errors.Is(err, errNoSync) {
+				t.Fatalf("the move's syncs: %v, want them refused", err)
+			}
+			if lost := where(disk, c); lost != "source" {
+				t.Fatalf("a power loss before recovery keeps the item at %s; the test needs its rename unsynced", lost)
+			}
+			h.on = false
+			atCommit := "not committed"
+			e.wrap = func(s Store) Store { return completing{Store: s, at: func() { atCommit = where(disk, c) }} }
+			if tot := e.recover(); tot.RolledForward != 1 {
+				t.Fatalf("totals %+v, want one rolled forward", tot)
+			}
+			if atCommit != "destination" {
+				t.Fatalf("a power loss as the completion committed would keep the item at %s, its rows at the destination", atCommit)
+			}
+		})
+	}
+}
+
+// where says where a power loss now would keep c's item: "source", "destination", or both.
+func where(disk *faultfs.Disk, c moveCase) string {
+	pl, key := disk.AfterPowerLoss(), func(p string) string { return p }
+	if c.folder {
+		key = func(p string) string { return p + "/" }
+	}
+	_, s := pl[key(c.from)]
+	_, d := pl[key(c.to)]
+	switch {
+	case s && d:
+		return "both"
+	case s:
+		return "source"
+	case d:
+		return "destination"
+	}
+	return "neither"
+}
+
+// completing runs at when a CompleteSave, a CompleteCreate or a CompleteMove has committed.
 type completing struct {
 	Store
 	at func()
@@ -111,6 +165,14 @@ func (c completing) CompleteCreate(ctx context.Context, opID string, st sqlstore
 		c.at()
 	}
 	return id, err
+}
+
+func (c completing) CompleteMove(ctx context.Context, opID string, st map[string]sqlstore.FileStat, now time.Time) error {
+	err := c.Store.CompleteMove(ctx, opID, st, now)
+	if err == nil {
+		c.at()
+	}
+	return err
 }
 
 // TestSameFileNeedsTheDevice: the same inode number on another device is another file.

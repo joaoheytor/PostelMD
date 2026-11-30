@@ -146,7 +146,10 @@ func intentCases() map[string]intentCase {
 		// The resolve of a create vacates the suspect on its destination in the same
 		// transaction (ADR-0045).
 		"create-resolve": {"resolve", then(create, flagged(opA)), func(ctx context.Context, db *DB) error { return db.Resolve(ctx, opA, t0) }},
-		"purge-begin":    {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
+		// The resolve of a move vacates the rows and holds under its destination in the same
+		// transaction (ADR-0046).
+		"move-resolve": {"resolve", then(staleIn("archive"), move, flagged(opA)), func(ctx context.Context, db *DB) error { return db.Resolve(ctx, opA, t0) }},
+		"purge-begin":  {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
 		"purge-drop": {"trash-drop", func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) },
 			func(ctx context.Context, db *DB) error { return db.DropTrashRecord(ctx, purged, "purging") }},
 	}

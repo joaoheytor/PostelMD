@@ -1,6 +1,8 @@
 # ADR-0045: Resolving a flagged create
 
-- **Status:** Accepted (with ADR-0033's creates slice, the first code that depends on it)
+- **Status:** Accepted (with ADR-0033's creates slice, the first code that depends on it); the
+  opening of its "What ending does, per kind" bullet (a save and a create only) is superseded
+  by [ADR-0046](0046-resolving-a-flagged-move.md)
 - **Date:** 2026-11-28
 
 ## Context

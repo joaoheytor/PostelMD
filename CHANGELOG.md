@@ -120,13 +120,14 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
 - `postelmd intents list` and `postelmd intents resolve <op-id>`, offline commands for the
   operations a crash interrupted (intents, data format 2). `list` shows each one's op ID,
   kind, state, time and its folder of copies in `.postelmd/recovery/`. `resolve` ends a
-  flagged save or create (one that found another program changing the note meanwhile) once
-  you have kept what you want from the copies. It runs the vault check a start runs first. It
-  removes the temp file only after a copy of it is in `recovery/<op-id>/`, and keeps the
-  copies. It writes `intent.resolving` and `intent.resolved` audit records, and lets the scan
-  track the note's path again. It refuses an open intent, which the next start finishes, and
-  any kind but a save or a create (move, delete, restore), which later releases learn to
-  resolve (ADR-0044). See the
+  flagged save, create or move (one that found another program changing the note or folder
+  meanwhile) once you have kept what you want from the copies. It runs the vault check a
+  start runs first. It removes the temp file only after a copy of it is in
+  `recovery/<op-id>/`, and keeps the copies. It writes `intent.resolving` and
+  `intent.resolved` audit records, and lets the scan track the paths again; after a move,
+  each file at the destination keeps its own file ID only if it is the same file (ADR-0046).
+  It refuses an open intent, which the next start finishes, and a delete or a restore, which
+  later releases learn to resolve (ADR-0044). See the
   runbook's "Flagged intents: list and resolve".
 - Saves are crash-safe under a durable intent (data format 2, ADR-0033). A save, and a
   restore from history, records what it is about to write in `app.db` before it touches the
@@ -148,6 +149,16 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   two differ. A create still answers `409` if anything is at the path, unless an unfinished
   or flagged intent names it: then it answers `503`. A create that fails after it wrote the
   note leaves the note to the next start: until then creating or saving it answers `503`.
+- Moves and renames of notes and folders are crash-safe under a durable intent too (data
+  format 2, ADR-0033). A move records its source, its destination and the file ID of every
+  note it moves in `app.db` before it renames, and gives each note its new path in the same
+  transaction that ends the intent, with its ID kept and its generation + 1, instead of
+  waiting for the scan to match it. After a crash or power loss at any step, the next start
+  finishes it or undoes it, so every note is where its ID says. A file deleted outside
+  PostelMD at the destination no longer passes its ID to the moved note. A move answers as
+  before (`409` onto anything, `404`, `400` into itself), except `503` when an unfinished or
+  flagged intent names a path under its source or destination; and while a move's intent is
+  unfinished, saving or creating a note under either answers `503` too.
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as

@@ -8,7 +8,6 @@ import (
 	iofs "io/fs"
 	"path"
 	"strconv"
-	"strings"
 
 	"github.com/joaoheytor/PostelMD/internal/store/fs"
 )
@@ -117,14 +116,8 @@ func (v *Vault) Mkdir(ctx context.Context, p string) error {
 // Move renames a note or folder. It never replaces the destination (ErrExists), and a
 // folder never moves into its own subtree (ErrIntoItself).
 func (v *Vault) Move(ctx context.Context, from, to string) error {
-	if err := checkPath(from); err != nil {
+	if err := CheckMove(from, to); err != nil {
 		return err
-	}
-	if err := checkNewPath(to); err != nil {
-		return err
-	}
-	if strings.HasPrefix(to, from+"/") {
-		return ErrIntoItself
 	}
 	unlock, err := v.writeLock(ctx)
 	if err != nil {
