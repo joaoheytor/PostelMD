@@ -75,6 +75,11 @@ export class Trash {
 }
 
 function restoreError(err: unknown, to: { folder: string; name: string }): string {
+  if (err instanceof ApiError && err.status === 409 && err.code === "trash-busy") {
+    // Another tab or the purge holds the item (ADR-0048): another name wouldn't help, and the
+    // list was just read again, so it shows whether the item is still there.
+    return "something else, perhaps another tab, is restoring or removing it right now. Try again in a moment.";
+  }
   if (err instanceof ApiError && err.status === 409) {
     return `${to.folder === "" ? "the vault" : to.folder} already has something named ${to.name}. Type another name.`;
   }
