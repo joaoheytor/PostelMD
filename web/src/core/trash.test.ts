@@ -10,6 +10,8 @@ function deps(over: Partial<TrashDeps> = {}): TrashDeps {
   return {
     list: async () => ({ items: [folder, note], truncated: false }),
     restore: async (_id, f, n) => (f === "" ? n : `${f}/${n}`),
+    purge: async () => {},
+    empty: async () => ({ purged: 2, busy: 0 }),
     changed: vi.fn(async () => {}),
     reveal: vi.fn(async () => {}),
     ...over,
@@ -93,6 +95,18 @@ describe("Trash", () => {
     expect(t.state.value.error).toBe(
       "Couldn't restore runbook.md: it's being moved into or out of the trash right now. If it's still listed in a moment, try again.",
     );
+  });
+
+  // Busy, then gone when the list is read again (restored elsewhere, or purged): a retry
+  // wouldn't help, so the alert doesn't suggest one (#216).
+  it("says an item busy elsewhere that has left the trash is no longer there", async () => {
+    const busy = new ApiError(409, "busy", 0, "trash-busy");
+    const list = vi.fn(async () => ({ items: [folder, note], truncated: false }));
+    const t = new Trash(deps({ list, restore: () => Promise.reject(busy) }));
+    await t.load();
+    list.mockResolvedValueOnce({ items: [folder], truncated: false });
+    expect(await t.restore(note, "ops/")).toBeUndefined();
+    expect(t.state.value.error).toBe("Couldn't restore runbook.md: it's no longer in the trash.");
   });
 
   // A retry clears the last error before its request, so the same message again is a new

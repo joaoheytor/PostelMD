@@ -191,8 +191,14 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   many were busy: taken first by a restore, which keeps them, or by the purge job, which
   removes them all the same). Each item removed has at least one audit event
   (`trash.purged`), and emptying the whole trash adds `trash.emptied` when it finishes, all
-  named by trash ID, never by a path or a name. The web app's "Delete forever" and "Empty
-  trash" come later.
+  named by trash ID, never by a path or a name.
+- "Delete forever" and "Empty trash" in the web app's Trash (data format 2, ADR-0049, #200).
+  Each asks first, inside the dialog, says it can't be undone (Empty trash says how many
+  items go), and starts on Cancel; Escape or Cancel gives the focus back to the button. Each
+  item says when it is removed for good ("removed for good in 6 days"). After a failure the
+  list is read again; an item another tab was moving stays, and the dialog says how many
+  there were. When an item leaves the list, the focus moves to the next item's Restore
+  button, or to Close when the trash is empty.
 
 ### Changed
 - Deleted items now leave the trash on their own (data format 2, ADR-0033, ADR-0049): an
@@ -285,6 +291,9 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   for secrets before you push the repository anywhere.
 
 ### Fixed
+- In the Trash, a restore that failed because the item had left the trash meanwhile closed
+  its form and dropped the focus to the page; it now goes to the next item, or Close, and
+  the alert says the item is no longer in the trash instead of suggesting a retry (#216).
 - Clicking a file PostelMD can't open (binary, not UTF-8, over 5 MiB, mixed line endings,
   or a failed read) no longer closes the note you have open. The note stays open with its
   cursor and edits, keeps saving, and a message says why the other file didn't open.

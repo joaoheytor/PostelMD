@@ -220,6 +220,12 @@ pm-tree .pm-move { padding: 0 0 8px; border-bottom: none; }
 /* The trash (ADR-0024): the restore form fills its item's row. */
 .pm-dialog .pm-trash-restore { flex: 1 1 100%; padding: 0; border-bottom: none; }
 .pm-trash-restore p { flex-basis: 100%; font-size: 0.85rem; }
+/* Deleting for good asks first, in the row (or above the actions) it came from (ADR-0049). */
+.pm-trash-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.pm-trash-confirm p { flex-basis: 100%; margin: 0; }
+.pm-trash-removes { color: var(--muted); }
+.pm-trash-status { margin: 0 0 8px; font-size: 0.85rem; color: var(--muted); }
+.pm-trash-status:empty { margin: 0; } /* always in the page, so what goes in is announced */
 
 /* The finder (ADR-0020). */
 .pm-finder input { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; }
