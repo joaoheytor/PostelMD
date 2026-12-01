@@ -232,9 +232,10 @@ test("restoring an item that something else is moving says so, not that the name
   await dialog.getByRole("button", { name: "Restore busy.md" }).click();
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("alert")).toHaveText(
-    "Couldn't restore busy.md: something else, perhaps another tab, is restoring or removing it right now. Try again in a moment.",
+    "Couldn't restore busy.md: it's being moved into or out of the trash right now. If it's still listed in a moment, try again.",
   );
   expect(existsSync(vault("busy.md"))).toBe(false);
+  await expect(dialog.getByLabel("Restore busy.md to")).toBeFocused();
 
   // Once nothing else holds it, it restores.
   await page.unroute("**/api/v1/trash/*/restore");

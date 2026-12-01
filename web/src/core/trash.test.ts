@@ -91,8 +91,28 @@ describe("Trash", () => {
     await t.load();
     expect(await t.restore(note, "ops/")).toBeUndefined();
     expect(t.state.value.error).toBe(
-      "Couldn't restore runbook.md: something else, perhaps another tab, is restoring or removing it right now. Try again in a moment.",
+      "Couldn't restore runbook.md: it's being moved into or out of the trash right now. If it's still listed in a moment, try again.",
     );
+  });
+
+  // A retry clears the last error before its request, so the same message again is a new
+  // alert a screen reader announces, not an unchanged node.
+  it("clears the error while a retry is in flight", async () => {
+    const busy = new ApiError(409, "busy", 0, "trash-busy");
+    const seen: (string | undefined)[] = [];
+    const t: Trash = new Trash(
+      deps({
+        restore: () => {
+          seen.push(t.state.value.error);
+          return Promise.reject(busy);
+        },
+      }),
+    );
+    await t.load();
+    await t.restore(note, "ops/");
+    await t.restore(note, "ops/");
+    expect(t.state.value.error).toMatch(/^Couldn't restore runbook\.md: it's being moved/);
+    expect(seen).toEqual([undefined, undefined]);
   });
 
   // After any failure the list is read again: the item may be gone (410), or restored even
