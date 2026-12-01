@@ -2,7 +2,11 @@
 
 - **Status:** Accepted (with the intents slice's first part, the intents table and its store
   API, the first code that depends on it); for a move, the first clause of its **Flag**
-  bullet (what a flag copies) is superseded by [ADR-0046](0046-resolving-a-flagged-move.md)
+  bullet (what a flag copies) is superseded by [ADR-0046](0046-resolving-a-flagged-move.md);
+  for a delete, that same clause, the last sentence of its **Roll forward** bullet, "and the
+  disk only for a file's size" in its **The trash list** bullet, and, for a delete resolved as
+  applied, the 7 days in its **Purge** bullet, are superseded by
+  [ADR-0047](0047-resolving-a-flagged-delete.md)
 - **Date:** 2026-11-12; the slice's open points settled 2026-11-18, before acceptance
 
 ## Context
@@ -324,4 +328,7 @@ adds the crash test for its rows, under the process-kill and power-loss models.
   [ADR-0045](0045-resolving-a-flagged-create.md).
 - **2026-11-30, resolving a flagged move, and what a flagged move copies.** See
   [ADR-0046](0046-resolving-a-flagged-move.md).
+- **2026-11-30, resolving a flagged delete, what a flagged delete copies, its roll forward's
+  flag, the trash list's gone entries, and the purge clock of a resolved delete.** See
+  [ADR-0047](0047-resolving-a-flagged-delete.md).
 

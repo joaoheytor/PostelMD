@@ -16,6 +16,10 @@ import (
 // ErrNotFound, so a caller that doesn't check for it answers 404; the API answers 410.
 var ErrNotInTrash = fmt.Errorf("%w: not in the trash", ErrNotFound)
 
+// ErrTrashBusy: the item's trash record is being deleted, restored or purged (ADR-0033): a
+// restore of it is refused, 409, and nothing changes.
+var ErrTrashBusy = errors.New("vault: that item is being moved into or out of the trash")
+
 // ErrNameHasSlash: a restore's new name is a path, not a name; the folder goes separately.
 var ErrNameHasSlash = errors.New("vault: a name can't contain /")
 
@@ -38,6 +42,9 @@ type TrashItem struct {
 	Kind      Kind      `json:"kind"` // file or folder
 	DeletedAt time.Time `json:"deletedAt"`
 	Size      *int64    `json:"size,omitempty"` // files only
+	// RemovesAt is when the purge removes it, its record's clock plus 7 days (ADR-0033); set
+	// only by the list read from the trash records.
+	RemovesAt *time.Time `json:"removesAt,omitempty"`
 }
 
 // trashEntry is where a trash entry's item is, once resolved.
@@ -184,6 +191,12 @@ func (v *Vault) RestoreTrashed(ctx context.Context, id, folder, name string) (st
 		return "", err
 	}
 	defer unlock()
+	return v.RestoreTrashedLocked(id, folder, name)
+}
+
+// RestoreTrashedLocked is RestoreTrashed for a caller that holds the vault mutex (Locked):
+// intents.Saving checks the item's trash record first, under the same hold.
+func (v *Vault) RestoreTrashedLocked(id, folder, name string) (string, error) {
 	t, err := v.findTrashed(id)
 	if err != nil {
 		return "", err

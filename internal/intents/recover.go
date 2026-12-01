@@ -1,7 +1,7 @@
 //go:build linux
 
 // Package intents is the operations that run under intents (ADR-0033), and their recovery.
-// Saves, creates and moves (Saver) begin an intent before their first filesystem step and end it
+// Saves, creates, moves and deletes (Saver) begin an intent before their first filesystem step and end it
 // once the result is recorded. At start, after the first upgrade and before the sweep and the scan,
 // every open intent is judged on the disk and the database and gets the one action its
 // recovery table names: drop, drop keeping the temp, roll forward, or flag. It holds the vault mutex, then each transaction (ADR-0030's lock order).
@@ -40,7 +40,9 @@ type Store interface {
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
 	CompleteMove(ctx context.Context, opID string, stats map[string]sqlstore.FileStat, now time.Time) error
+	CompleteDelete(ctx context.Context, opID string, now time.Time) error
 	Resolve(ctx context.Context, opID string, now time.Time) error
+	ResolveDelete(ctx context.Context, opID string, applied bool, now time.Time) error
 }
 
 // Totals counts Recover's actions, for its log record.
@@ -97,6 +99,12 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 			return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
 		}
 		return r.recoverMove(ctx, in, p, t)
+	case sqlstore.IntentDelete:
+		var p sqlstore.DeleteIntent
+		if err := in.Decode(&p); err != nil {
+			return r.flag(ctx, in, "the payload doesn't decode", t, "", false)
+		}
+		return r.recoverDelete(ctx, in, p, t)
 	}
 	return r.flag(ctx, in, "an unknown kind of intent", t, "", false)
 }
@@ -106,11 +114,7 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 // lands, and the last one deletes this function; scripts/verify-release-tag.sh refuses a
 // format-2 release while it exists.
 func noRecoveryYet(kind string) bool {
-	switch kind {
-	case sqlstore.IntentDelete, sqlstore.IntentRestore:
-		return true
-	}
-	return false
+	return kind == sqlstore.IntentRestore
 }
 
 // drop ends the intent as not applied: its temp removed, then the transaction (ADR-0033's

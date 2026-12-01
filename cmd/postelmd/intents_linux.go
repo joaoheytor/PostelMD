@@ -105,6 +105,10 @@ func intentsResolve(cfg config.Config, stdout io.Writer) error {
 			msg += " Its temp was removed, after its copy was made."
 		case res.TempLeft:
 			msg += " Its temp isn't a regular file: the next start removes it."
+		case res.Kind == sqlstore.IntentDelete && res.Applied:
+			msg += " The deleted item is in the trash: it is listed there now, and restorable."
+		case res.Kind == sqlstore.IntentDelete:
+			msg += " The deleted item isn't in the trash: the delete didn't happen."
 		}
 		if res.Copies != "" {
 			msg += " Its copies stay in " + res.Copies + "."

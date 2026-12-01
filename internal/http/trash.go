@@ -68,6 +68,8 @@ func (a *TrashAPI) fail(w stdhttp.ResponseWriter, r *stdhttp.Request, err error)
 	case errors.Is(err, vault.ErrNotInTrash):
 		// Gone, not Not Found: the app tells it from a missing folder by the status alone.
 		writeError(w, stdhttp.StatusGone, "that item is no longer in the trash")
+	case errors.Is(err, vault.ErrTrashBusy):
+		writeError(w, stdhttp.StatusConflict, "that item is still being moved to the trash, or out of it; it can't be restored now")
 	case errors.Is(err, vault.ErrNameHasSlash):
 		writeError(w, stdhttp.StatusBadRequest, "a name can't contain /")
 	case errors.Is(err, vault.ErrNotFound):

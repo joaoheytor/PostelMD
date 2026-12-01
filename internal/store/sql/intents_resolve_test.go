@@ -90,7 +90,8 @@ func TestResolveAFlaggedMoveFreesItsDestination(t *testing.T) {
 
 // TestResolveRefusesTheKindsItCantEnd: delete and restore began more than a row (a trash
 // record, an item moved), which ending as a drop would orphan or expose to the purge
-// (ADR-0044); this build refuses them, changing nothing.
+// (ADR-0044); Resolve refuses them, changing nothing. A delete ends only by ResolveDelete,
+// with the trash judged (ADR-0047).
 func TestResolveRefusesTheKindsItCantEnd(t *testing.T) {
 	db, _ := assigned(t)
 	ctx := context.Background()
