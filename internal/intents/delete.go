@@ -90,18 +90,18 @@ func (r Recovery) deleteAct(ctx context.Context, in sqlstore.Intent, p sqlstore.
 }
 
 // forwardDelete rolls a delete forward: the rename made durable (the stamp folder, then the
-// item's old folder), then the completion. A completion whose rows aren't as the intent
-// recorded (ErrIntentStale: only a writer ignoring the instance lock) is flagged instead, as
-// ADR-0033's roll forward says. A record no longer moving (ErrTrashState, the same cause) is
-// an error the start stops on: resolve needs that record, so a flag couldn't end.
+// item's old folder), then the completion. A completion whose rows (ErrIntentStale) or record
+// (ErrTrashState) aren't as the intent began them (only a writer ignoring the instance lock) is
+// flagged instead: ADR-0033's roll forward for the rows, its "any state no row names is
+// interference" for the record (ADR-0047, whose resolve takes the record as it finds it).
 func (r Recovery) forwardDelete(ctx context.Context, in sqlstore.Intent, p sqlstore.DeleteIntent, t *Totals) error {
 	item := string(p.Path)
 	if err := r.Vault.SyncDeleted(item, in.OpID); err != nil {
 		return err
 	}
 	err := r.DB.CompleteDelete(ctx, in.OpID, time.Now())
-	if errors.Is(err, sqlstore.ErrIntentStale) {
-		return r.flagDelete(ctx, in, "the deleted rows aren't as the intent recorded", t, item)
+	if errors.Is(err, sqlstore.ErrIntentStale) || errors.Is(err, sqlstore.ErrTrashState) {
+		return r.flagDelete(ctx, in, "the deleted rows or the trash record aren't as the intent began them", t, item)
 	}
 	if err != nil {
 		return err

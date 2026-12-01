@@ -23,7 +23,9 @@ var ErrDeletedAtBoth = errors.New("intents: the deleted item is both at its path
 // there is the delete applied (sqlstore.DB.ResolveDelete: the record trashed, the rows still as
 // recorded tombstoned); anything else, the delete not applied (the moving record removed, the
 // rows left to the scan). The item at both its path and in the trash is ErrDeletedAtBoth. It
-// changes nothing on disk; an empty stamp folder left is the purge's (ADR-0033). An op ID that
+// changes nothing on disk but the sync of an applied delete's entry (the stamp folder, then the
+// item's old folder), before the record is trashed; an empty stamp folder left is the purge's
+// (ADR-0033). The store takes the record as it finds it (ADR-0047). An op ID that
 // isn't a stamp, or a payload that doesn't decode, is refused (vault.ErrNotFound,
 // sqlstore.ErrBadIntent): `db rebuild` stays the way out.
 func (r Recovery) resolveDelete(ctx context.Context, in sqlstore.Intent, res *Resolution) error {
@@ -42,6 +44,11 @@ func (r Recovery) resolveDelete(ctx context.Context, in sqlstore.Intent, res *Re
 	applied := E.Same(p.Folder, p.Device, p.Inode)
 	if applied && S.Same(p.Folder, p.Device, p.Inode) {
 		return ErrDeletedAtBoth
+	}
+	if applied { // an entry put there by hand after the flag may not be durable yet
+		if err := r.Vault.SyncDeleted(string(p.Path), in.OpID); err != nil {
+			return err
+		}
 	}
 	attrs := []slog.Attr{slog.String("op_id", in.OpID), slog.String("kind", in.Kind), slog.Bool("applied", applied)}
 	r.Audit.Record(ctx, "intent.resolving", attrs...)

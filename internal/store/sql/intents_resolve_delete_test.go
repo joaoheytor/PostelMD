@@ -5,6 +5,7 @@ package sql
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -83,8 +84,63 @@ func TestResolveADeleteNotInTheTrash(t *testing.T) {
 	}
 }
 
-// TestResolveDeleteRefuses: an open delete (recovery's), another kind, a record no longer
-// moving and no intent are refused, changing nothing.
+// TestResolveADeleteTakesTheRecordAsItIs: a delete flagged because its record wasn't moving
+// (ErrTrashState on the roll forward: a writer ignoring the instance lock) still ends
+// (ADR-0047). Applied, a trashed record is trashed again with its clock restarted; not
+// applied, a trashed record is removed, and a record already gone is fine. A record another
+// operation holds (purging, restoring), or none for an applied delete, is ErrTrashState,
+// changing nothing.
+func TestResolveADeleteTakesTheRecordAsItIs(t *testing.T) {
+	later := t0.Add(time.Hour)
+	for _, c := range []struct {
+		record  string // the record's state before resolve; "" for none
+		applied bool
+		want    string // the record's state after; "refused" for ErrTrashState
+	}{
+		{"trashed", true, "trashed"},
+		{"trashed", false, ""},
+		{"", false, ""},
+		{"", true, "refused"},
+		{"purging", true, "refused"},
+		{"purging", false, "refused"},
+		{"restoring", false, "refused"},
+	} {
+		t.Run(fmt.Sprintf("%s/applied %v", c.record, c.applied), func(t *testing.T) {
+			db, _ := flaggedDelete(t)
+			ctx := context.Background()
+			q, args := "UPDATE trash_records SET state = ? WHERE op_id = ?", []any{c.record, stamp}
+			if c.record == "" {
+				q, args = "DELETE FROM trash_records WHERE op_id = ?", []any{stamp}
+			}
+			if _, err := db.w.ExecContext(ctx, q, args...); err != nil {
+				t.Fatal(err)
+			}
+			err := db.ResolveDelete(ctx, stamp, c.applied, later)
+			ins, iErr := db.Intents(ctx)
+			must(t, iErr)
+			if c.want == "refused" {
+				if !errors.Is(err, ErrTrashState) || len(ins) != 1 || recordState(t, db, stamp) != c.record {
+					t.Fatalf("resolve = %v, intents %d, record %q; want ErrTrashState, nothing changed", err, len(ins), recordState(t, db, stamp))
+				}
+				return
+			}
+			must(t, err)
+			if len(ins) != 0 || recordState(t, db, stamp) != c.want {
+				t.Fatalf("intents %d, record %q; want none, %q", len(ins), recordState(t, db, stamp), c.want)
+			}
+			recs, err := db.TrashRecords(ctx)
+			must(t, err)
+			for _, r := range recs {
+				if r.OpID == stamp && !r.Clock.Equal(later) {
+					t.Fatalf("record %+v; want its clock restarted at %v", r, later)
+				}
+			}
+		})
+	}
+}
+
+// TestResolveDeleteRefuses: an open delete (recovery's), another kind and no intent are
+// refused, changing nothing.
 func TestResolveDeleteRefuses(t *testing.T) {
 	ctx := context.Background()
 	db, _ := assigned(t)
@@ -99,15 +155,6 @@ func TestResolveDeleteRefuses(t *testing.T) {
 	}
 	if err := db.ResolveDelete(ctx, "20200101T000000.000000000Z", false, t0); !errors.Is(err, ErrNoIntent) {
 		t.Fatalf("no intent = %v, want ErrNoIntent", err)
-	}
-	must(t, db.Flag(ctx, stamp))
-	if _, err := db.w.ExecContext(ctx, "UPDATE trash_records SET state = 'trashed' WHERE op_id = ?", stamp); err != nil {
-		t.Fatal(err)
-	}
-	for _, applied := range []bool{true, false} {
-		if err := db.ResolveDelete(ctx, stamp, applied, t0); !errors.Is(err, ErrTrashState) {
-			t.Fatalf("applied %v, a record not moving = %v, want ErrTrashState", applied, err)
-		}
 	}
 	if ins, err := db.Intents(ctx); err != nil || len(ins) != 2 {
 		t.Fatalf("intents %v (%v); want both kept", ins, err)

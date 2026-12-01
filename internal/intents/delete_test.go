@@ -4,7 +4,6 @@ package intents
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,34 +210,28 @@ type staleDelete struct {
 func (s staleDelete) CompleteDelete(context.Context, string, time.Time) error { return s.err }
 
 // TestARollForwardOfAStaleDeleteIsFlagged: a delete rolled forward whose completion finds the
-// rows not as the intent recorded (ErrIntentStale: only a writer ignoring the instance lock)
-// is flagged, its sides copied, nothing rolled forward. One whose record is no longer moving
-// (ErrTrashState, the same cause) stops the start instead, the intent left open: resolve needs
-// that record, so a flag could never end.
+// rows (ErrIntentStale) or the record (ErrTrashState) not as the intent began them (only a
+// writer ignoring the instance lock) is flagged, its sides copied, nothing rolled forward:
+// ADR-0033's "any state no row names is interference" (ADR-0047). Resolve then ends it.
 func TestARollForwardOfAStaleDeleteIsFlagged(t *testing.T) {
 	for _, dc := range deleteCases {
-		t.Run(dc.name, func(t *testing.T) {
-			e := newMoveEnv(t)
-			before := e.rows()
-			e.deleteIntent(dc)
-			e.buildDelete(dc, "", "present", "same")
-			e.wrap = func(s Store) Store { return staleDelete{s, sqlstore.ErrTrashState} }
-			if _, err := e.tryRecover(); !errors.Is(err, sqlstore.ErrTrashState) {
-				t.Fatalf("recovery = %v, want ErrTrashState", err)
-			}
-			if in, open := e.intent(); !open || in.Flagged {
-				t.Fatal("the intent isn't left open")
-			}
-			e.wrap = func(s Store) Store { return staleDelete{s, sqlstore.ErrIntentStale} }
-			if tot := e.recover(); tot.Flagged != 1 || tot.RolledForward != 0 {
-				t.Fatalf("recovery %+v; want the delete flagged", tot)
-			}
-			if in, open := e.intent(); !open || !in.Flagged {
-				t.Fatal("the intent isn't flagged")
-			}
-			e.checkRowsUnmoved(t, before)
-			e.checkDeleteCopies(t, dc)
-		})
+		for _, stale := range []error{sqlstore.ErrIntentStale, sqlstore.ErrTrashState} {
+			t.Run(dc.name+"/"+stale.Error(), func(t *testing.T) {
+				e := newMoveEnv(t)
+				before := e.rows()
+				e.deleteIntent(dc)
+				e.buildDelete(dc, "", "present", "same")
+				e.wrap = func(s Store) Store { return staleDelete{s, stale} }
+				if tot, err := e.tryRecover(); err != nil || tot.Flagged != 1 || tot.RolledForward != 0 {
+					t.Fatalf("recovery %+v, %v; want the delete flagged", tot, err)
+				}
+				if in, open := e.intent(); !open || !in.Flagged {
+					t.Fatal("the intent isn't flagged")
+				}
+				e.checkRowsUnmoved(t, before)
+				e.checkDeleteCopies(t, dc)
+			})
+		}
 	}
 }
 

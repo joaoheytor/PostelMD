@@ -8,8 +8,8 @@ ADR-0033's fifth slice, first half, runs deletes to the trash under an intent, w
 delete's recovery table, and lists the trash from the trash records. A delete can now be
 flagged: the item is neither at its path nor in the trash, another item replaced it or took
 its name in the stamp folder (an outside writer, in each case), or the roll forward's
-completion finds the rows not as the intent recorded (`ErrIntentStale`, only a writer ignoring
-the instance lock). A flagged intent keeps every path under the deleted item out of the scan,
+completion finds the rows not as the intent recorded (`ErrIntentStale`) or the trash record
+not `moving` (`ErrTrashState`), only a writer ignoring the instance lock in either case. A flagged intent keeps every path under the deleted item out of the scan,
 and saves, creates, moves and deletes there answer `503`, until the operator decides; its
 `moving` trash record can be neither listed, restored nor purged.
 [ADR-0044](0044-resolving-a-flagged-intent-offline.md) refused deletes because ending one as a
@@ -34,7 +34,14 @@ Supersedes, and nothing else in them:
   (under "Recovery tables"): "copy each side that exists (the temp, the target, the item) into
   `recovery/<op-id>/`", as ADR-0046 did for a move;
 - in [ADR-0033](0033-v02-intents.md)'s **The trash list** bullet, "and the disk only for a
-  file's size": the list also skips a record whose entry has gone.
+  file's size": the list also skips a record whose entry has gone;
+- for a delete only, the last sentence of [ADR-0033](0033-v02-intents.md)'s **Roll forward**
+  bullet (under "Recovery tables"): "A completion whose rows aren't as the intent recorded
+  (`ErrIntentStale`, which only a writer ignoring the instance lock can cause) is flagged.";
+  a completion whose trash record isn't `moving` (`ErrTrashState`) is flagged too;
+- in [ADR-0033](0033-v02-intents.md)'s **Purge** bullet, "7 days after the delete; for
+  records imported at the upgrade, 7 days after the import": for a delete resolved as
+  applied, 7 days after the resolve.
 
 ## Decision
 - **What ending does, per kind** (replaces ADR-0046's opening quoted above). This build
@@ -45,22 +52,25 @@ Supersedes, and nothing else in them:
   - **delete:** a delete writes no temp. Under the vault mutex, resolve judges the stamp
     folder's entry E (`.postelmd-trash/<op-id>/<name>`) and the item's path S on the device,
     inode and kind the intent recorded, never on a hash or a path alone:
-    - **E is the item, S isn't: applied.** In the transaction that ends the intent, the record
-      goes `moving` → `trashed` with its 7-day clock restarted at the resolve (a delete flagged
+    - **E is the item, S isn't: applied.** First the entry is made durable as the delete's
+      own syncs make it (the stamp folder, then S's folder): an operator may have moved the item
+      into the stamp folder by hand after the flag. Then, in the transaction that ends the
+      intent, the record goes to `trashed` (from `moving`, or `trashed` again) with its 7-day
+      clock restarted at the resolve (a delete flagged
       for longer than 7 days isn't due the moment it is listed; the deletion time stays); each
       row the intent names that is still as it recorded it (ID, generation, path) is
       tombstoned (`trashed`), its file being in the trash; a row that isn't is left to the
       scan; the holds under S are released, as the completion does. The item is then listed,
       restorable, and purged in time like any other.
-    - **E isn't the item (absent, or another item): not applied.** The `moving` record is
-      removed, as a drop removes it, and the rows and holds under S are left as they are: the
+    - **E isn't the item (absent, or another item): not applied.** The record (`moving` or
+      `trashed`) is removed, as a drop removes it, if there is one, and the rows and holds under S are left as they are: the
       completion never ran, so the scan decides for them as if the delete had never begun.
     - **E and S both the item** (a file under two names; a folder only in theory): refused,
       changing nothing. As applied, the purge would one day remove what is still at S; as not
       applied, E would stay with no record. The operator removes one of the two names by hand
       (they are the same file), then resolves.
 
-    Resolve changes nothing on disk: an empty stamp folder left behind is the purge's
+    Resolve changes nothing on disk but that sync: an empty stamp folder left behind is the purge's
     (ADR-0033's cleanup of "empty stamp folders that no record names"); a stamp folder holding
     another writer's entry has no record after a not-applied ending, so it is neither listed
     nor purged, and stays for the operator, as ADR-0033 says for any unrecorded entry. An op
@@ -74,14 +84,27 @@ Supersedes, and nothing else in them:
   | S absent; E absent or another inode (the item moved outside) | Not applied | Removed | Each is matched to its file wherever the other writer put it (rule 1, or rule 2), or tombstoned after two passes, as for any outside move |
   | S another inode; E absent or another inode (S replaced before the rename) | Not applied | Removed | A path under S with a row and a file is that row's change, as for any outside edit (the wrong ID only where the scan gives one for the same outside actions with no intent, as ADR-0046 says for a move's source) |
   | S the item; E another inode (F held another item under its name) | Not applied | Removed; E stays unrecorded | Unchanged: the item never left S |
-  | E the item, S absent or another inode (`ErrIntentStale` on the roll forward) | Applied | `trashed`, clock restarted | Rows as recorded: tombstoned. A row another writer of `app.db` changed: the scan decides it; its file is in the trash, which the scan never reads, so rule 2 may match it to another file with the same bytes, or it is tombstoned after two passes |
+  | E the item, S absent or another inode (`ErrIntentStale` or `ErrTrashState` on the roll forward) | Applied | `trashed`, clock restarted | Rows as recorded: tombstoned. A row another writer of `app.db` changed: the scan decides it; its file is in the trash, which the scan never reads, so rule 2 may match it to another file with the same bytes, or it is tombstoned after two passes |
   | E and S both the item (a folder at both: only `TestDeleteTable` shows it) | Refused | `moving` | Unchanged |
 
-  The store's `ResolveDelete` re-checks in its transaction what it can: the kind, the intent
-  flagged, the record `moving`. Which ending applies is the caller's judgment of the disk,
+  The store's `ResolveDelete` re-checks in its transaction what it can: the kind and the intent
+  flagged. It takes the record as it finds it, so a delete flagged because a writer ignoring
+  the instance lock changed the record still ends: `moving` or `trashed` is the delete's
+  (applied: `trashed`, clock restarted; not applied: removed); none is fine for a delete not
+  applied; any other state (`purging`, `restoring`) is another operation's, and none for an
+  applied delete would leave its entry unlisted: both are `ErrTrashState`, changing nothing,
+  and `db rebuild` stays the way out. Which ending applies is the caller's judgment of the disk,
   made under the instance lock and the vault mutex with the server stopped; the store can't
   re-verify it. The store's `Resolve` still refuses a delete (ADR-0044), so no caller ends one
   without that judgment.
+- **A delete's roll forward** (replaces, for a delete, the sentence of ADR-0033's Roll forward
+  quoted above). A completion whose rows aren't as the intent recorded (`ErrIntentStale`) or
+  whose trash record isn't `moving` (`ErrTrashState`), which only a writer ignoring the
+  instance lock can cause, is flagged: ADR-0033's "any state no row names is interference".
+  Resolve ends it, the record taken as it is found (above).
+- **The purge's clock** (replaces, for a delete resolved as applied, the clause of ADR-0033's
+  Purge quoted above): 7 days after the resolve, which restarts the record's clock; the
+  deletion time the list shows stays the delete's.
 - **What a flagged delete keeps** (replaces, for a delete, the clause of ADR-0033 quoted
   above). A delete's sides are the item's path and its entry in the trash: each that is a
   regular file is copied into `recovery/<op-id>/`, as `source` and `entry`. A side that isn't a

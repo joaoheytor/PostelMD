@@ -81,6 +81,46 @@ func TestTheTrashListReadsTheRecords(t *testing.T) {
 	}
 }
 
+// TestTheTrashListCountsFromTheClock: an item's removal date is its record's clock plus 7 days
+// (ADR-0033's purge), not its delete time: here a delete resolved as applied, whose clock
+// restarted at the resolve (ADR-0047).
+func TestTheTrashListCountsFromTheClock(t *testing.T) {
+	e := newMoveEnv(t)
+	e.flagDelete(t, deleteCases[0], "", "present", "same", sqlstore.ErrIntentStale)
+	_, err := e.resolveID(stampA)
+	must(t, err)
+	rec := e.records()[stampA]
+	if rec.Clock.Equal(rec.DeletedAt) {
+		t.Fatalf("record %+v; want a clock that isn't its delete time", rec)
+	}
+	items, _, err := NewSaver(e.db, e.v).ListTrash(ctx, 10)
+	must(t, err)
+	if len(items) != 1 || items[0].RemovesAt == nil || !items[0].RemovesAt.Equal(rec.Clock.Add(purgeAfter)) {
+		t.Fatalf("list %+v; want it removed at %v, 7 days after its clock", items, rec.Clock.Add(purgeAfter))
+	}
+}
+
+// TestARestoreOfAnEntryRenamedInTheTrashIs410: a restore takes only the entry its record names
+// (<stamp>/<record's name>), as the list does: an entry another program renamed inside its
+// stamp folder is ErrNotInTrash (410), so its new name, which the hold check never saw, can't
+// be where it lands. Renamed back, it restores.
+func TestARestoreOfAnEntryRenamedInTheTrashIs410(t *testing.T) {
+	e, s, _ := trashEnv(t)
+	recorded := filepath.Join(e.dir, vault.TrashDir, stampA, "keep.md")
+	renamed := filepath.Join(e.dir, vault.TrashDir, stampA, "held.md")
+	must(t, os.Rename(recorded, renamed))
+	if _, err := s.RestoreTrashed(ctx, stampA, "", ""); !errors.Is(err, vault.ErrNotInTrash) {
+		t.Fatalf("restore of a renamed entry = %v, want ErrNotInTrash", err)
+	}
+	if e.exists("held.md") || e.exists("keep.md") {
+		t.Fatal("a refused restore moved the item")
+	}
+	must(t, os.Rename(renamed, recorded))
+	if to, err := s.RestoreTrashed(ctx, stampA, "", ""); err != nil || to != "keep.md" {
+		t.Fatalf("restore = %q, %v", to, err)
+	}
+}
+
 // TestARestoreFromTheTrashChecksItsRecord: until restores run under intents, a restore from the
 // trash is the MVP's rename (ADR-0024), under the vault mutex after a check of its record: an
 // item with a trashed record comes back, and its record stays, but the list skips it, its entry

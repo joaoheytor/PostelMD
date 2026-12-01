@@ -24,7 +24,7 @@ func TestAnOpenDeleteHoldsItsPaths(t *testing.T) {
 			e := newMoveEnv(t)
 			before := e.rows()
 			if flagged {
-				e.flagDelete(t, dc, "same", "present", "another", false) // another item under its name
+				e.flagDelete(t, dc, "same", "present", "another", nil) // another item under its name
 			} else {
 				e.deleteIntent(dc)
 			}

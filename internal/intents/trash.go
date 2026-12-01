@@ -59,7 +59,8 @@ func (s *Saver) ListTrash(ctx context.Context, max int) (items []vault.TrashItem
 
 // RestoreTrashed restores the item of trash entry id as vault.RestoreTrashed does (ADR-0024),
 // once the vault's IDs are assigned, under the vault mutex: only an item with a trashed record
-// (an entry with none is ErrNotInTrash, 410; one being deleted, restored or purged is
+// whose recorded entry is there (an entry with none, or a record whose entry has gone or was
+// renamed, is ErrNotInTrash, 410; one being deleted, restored or purged is
 // vault.ErrTrashBusy, 409), and never onto a path an unfinished intent holds (ErrBusy). The
 // record and the tombstones stay as they are: restores under an intent (ADR-0033's restore,
 // which drops the record) are the next part of the slice, and until then the list skips a
@@ -74,10 +75,18 @@ func (s *Saver) RestoreTrashed(ctx context.Context, id, folder, name string) (st
 		if r.State != "trashed" {
 			return vault.ErrTrashBusy
 		}
-		dst := name
-		if dst == "" {
-			dst = r.Name
+		// Only the entry the record names, as the list: one renamed in its stamp folder isn't it.
+		on, err := s.v.RecordedEntry(id, r.Name)
+		if err != nil {
+			return err
 		}
+		if !on.Present {
+			return fmt.Errorf("%w: the recorded entry isn't there", vault.ErrNotInTrash)
+		}
+		if name == "" {
+			name = r.Name // the claim check and the rename take the same path
+		}
+		dst := name
 		if folder != "" {
 			dst = folder + "/" + dst
 		}

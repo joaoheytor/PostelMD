@@ -861,14 +861,19 @@ then `set -- intents resolve <op-id>`):
 3. `postelmd intents resolve <op-id>` ends a flagged `save`, `create`, `move` or `delete`
    intent (ADR-0044). A delete's op ID is its trash stamp (`20261110T143005.123456789Z`). A
    flagged delete found the note or folder somewhere other than its path or the trash, or
-   something else at its path or under its name in the trash. Resolve looks in the trash: if
+   something else at its path or under its name in the trash, or found its database rows or
+   trash record changed by another program. Resolve looks in the trash: if
    the deleted item is there, the delete counts as done (it is listed in the trash from then
    on, with 7 days before the purge counted from the resolve, and its file IDs end); if not,
    the delete didn't happen (nothing is listed, and the notes keep their IDs wherever they
-   are). It moves no file either way. If the item is both at its path and in the trash (one
+   are). It moves no file either way; when the item is in the trash, it syncs it to disk
+   first. If the item is both at its path and in the trash (one
    file under two names), resolve refuses ("both at its path and in the trash"): remove the
    name you don't want (`rm` of either path; it is the same file), then resolve again
-   (ADR-0047). A flagged create found another program's file where it created the note:
+   (ADR-0047). If the database was edited so that the trash record is in another state, or
+   gone while the item is in the trash, resolve refuses with "the trash item is being purged
+   or restored, or is gone": `db rebuild` is the way out
+   ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). A flagged create found another program's file where it created the note:
    `temp` is PostelMD's new note, `target` the file there. A flagged move found the note or
    folder it was moving somewhere else, or something else in its place (another program
    moved or replaced it). A move writes no temp and removes nothing, so every file is still

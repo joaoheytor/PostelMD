@@ -62,7 +62,7 @@ ID + generation ETag flips it.
 | [0030](0030-v02-storage-sqlite.md) | v0.2 storage: SQLite in /data, its driver, migrations and data format 2 | Accepted (damaged database at format 1, follow-up 2's parts: see 0034; the fix for a marker that is a symlink, folder or special file: see 0031; `db rebuild`'s step 2 file list and step 3's "left in place": see 0040; the first upgrade's crash rows and step 1's kept copy: see 0041; the rollback's step 1 file list and step 4's write: see 0043) |
 | [0031](0031-v02-file-identity.md) | v0.2 file identity: IDs, generations, renames and tombstones | Accepted |
 | [0032](0032-v02-etag-and-api.md) | v0.2 ETag and API: ID + generation + hash, and saves by file ID | Proposed |
-| [0033](0033-v02-intents.md) | v0.2 intents: saves, creates and structural operations | Accepted (what a flagged move copies: see 0046; what a flagged delete copies, and the trash list's gone entries: see 0047) |
+| [0033](0033-v02-intents.md) | v0.2 intents: saves, creates and structural operations | Accepted (what a flagged move copies: see 0046; what a flagged delete copies, its roll forward's flag, the trash list's gone entries, and the purge clock of a resolved delete: see 0047) |
 | [0034](0034-app-db-before-format-2.md) | app.db in serve before data format 2 | Accepted |
 | [0035](0035-db-rollback.md) | `postelmd db rollback` and retiring `migrate.intent` | Accepted |
 | [0036](0036-the-startup-scan.md) | The startup scan: one transaction per pass, re-checked under the vault mutex | Accepted (a read's full pass after a failed one: see 0037) |
