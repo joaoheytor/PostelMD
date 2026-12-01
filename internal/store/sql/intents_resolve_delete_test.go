@@ -145,6 +145,30 @@ func TestResolveADeleteTakesTheRecordAsItIs(t *testing.T) {
 	}
 }
 
+// TestResolveRecreatesAFilesRecord: the record an applied resolve recreates for a file delete
+// is a file's, as BeginDelete wrote it (TestResolveADeleteTakesTheRecordAsItIs covers a folder).
+func TestResolveRecreatesAFilesRecord(t *testing.T) {
+	db, rows := assigned(t)
+	ctx := context.Background()
+	p := DeleteIntent{Path: "a.md", Device: 2049, Inode: 11, Files: []Affected{affected(rows["a.md"])}, Mechanism: MechanismNoReplace}
+	must(t, db.BeginDelete(ctx, stamp, p, NewTrashItem{Name: "a.md", OriginalPath: "a.md", Kind: "file"}, t0))
+	must(t, db.Flag(ctx, stamp))
+	if _, err := db.w.ExecContext(ctx, "DELETE FROM trash_records WHERE op_id = ?", stamp); err != nil {
+		t.Fatal(err)
+	}
+	must(t, db.ResolveDelete(ctx, stamp, true, t0.Add(time.Hour)))
+	recs, err := db.TrashRecords(ctx)
+	must(t, err)
+	for _, r := range recs {
+		if r.OpID == stamp && (r.Kind != "file" || r.Name != "a.md" || r.State != "trashed") {
+			t.Fatalf("record %+v; want a.md's, a file, trashed", r)
+		}
+	}
+	if recordState(t, db, stamp) != "trashed" {
+		t.Fatal("no record recreated for the file delete")
+	}
+}
+
 // TestResolveDeleteRefuses: an open delete (recovery's), another kind and no intent are
 // refused, changing nothing.
 func TestResolveDeleteRefuses(t *testing.T) {
