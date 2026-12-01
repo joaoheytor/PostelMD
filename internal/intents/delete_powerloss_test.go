@@ -94,6 +94,59 @@ func whereDeleted(disk *faultfs.Disk, c deleteCase) string {
 	return "neither"
 }
 
+// TestAResolvedDeleteIsDurable: resolve of a flagged delete found applied syncs the trash
+// before ResolveDelete commits (ADR-0047), so a power loss then can't leave the record trashed
+// and the IDs tombstoned while the item is back at its path. The delete's rename is left
+// unsynced (a process killed before its syncs), and the intent is flagged by hand to reach
+// resolve with that disk.
+func TestAResolvedDeleteIsDurable(t *testing.T) {
+	for _, c := range deleteCases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newMoveEnv(t)
+			_ = e.v.Close()
+			disk, err := faultfs.New(e.dir, faultfs.Never)
+			must(t, err)
+			h := &noSyncAfterRename{Disk: disk}
+			e.v, err = vault.Open(e.dir, fs.WithHook(h))
+			must(t, err)
+			h.on = true // after Open's rename probe
+			s, _ := e.saver()
+			s.now = func() time.Time { return t0 }
+			if _, err := s.Delete(ctx, c.path); !errors.Is(err, errNoSync) {
+				t.Fatalf("the delete's syncs: %v, want them refused", err)
+			}
+			if lost := whereDeleted(disk, c); lost != "path" {
+				t.Fatalf("a power loss before resolve keeps the item at %s; the test needs its rename unsynced", lost)
+			}
+			h.on = false
+			must(t, e.db.Flag(ctx, stampA))
+			atCommit := "not committed"
+			e.wrap = func(s Store) Store {
+				return resolvingDelete{Store: s, at: func() { atCommit = whereDeleted(disk, c) }}
+			}
+			_, err = e.resolveID(stampA)
+			must(t, err)
+			if atCommit != "trash" {
+				t.Fatalf("a power loss at resolve's commit keeps the item at %s, its record trashed", atCommit)
+			}
+		})
+	}
+}
+
+// resolvingDelete runs at when a ResolveDelete has committed.
+type resolvingDelete struct {
+	Store
+	at func()
+}
+
+func (r resolvingDelete) ResolveDelete(ctx context.Context, opID string, applied bool, now time.Time) error {
+	err := r.Store.ResolveDelete(ctx, opID, applied, now)
+	if err == nil {
+		r.at()
+	}
+	return err
+}
+
 // completingDelete runs at when a CompleteDelete has committed.
 type completingDelete struct {
 	Store
