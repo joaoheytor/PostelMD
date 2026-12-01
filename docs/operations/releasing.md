@@ -52,8 +52,9 @@ or reused.
     (`into a new folder`, `nothing is lost`), since every caller shows that text. True on
     `main` since #196: the check only guards against a regression;
   - intent recovery for every kind of intent (ADR-0033): no non-test file under `internal/`
-    names `noRecoveryYet`, the one function that flags the kinds whose recovery hasn't
-    shipped. The PR that ships the last kind deletes it.
+    names `noRecoveryYet`, the one function that flagged the kinds whose recovery hadn't
+    shipped. Restores from the trash, the last kind, deleted it (#212): the check only guards
+    against a regression.
 
   The release notes of that release say, first, to copy the data before upgrading, and link
   the runbook.
@@ -61,6 +62,10 @@ or reused.
   data and reports the first upgrade's time apart** (ADR-0030 follow-up 3,
   [#197](https://github.com/joaoheytor/PostelMD/issues/197)). The gate doesn't check this
   one: check that #197 is closed.
+- **No v0.2 tag until the automatic 7-day purge ships** (ADR-0033's part 6: the trash list
+  already shows each item's `removesAt`, and ADR-0033 says the purge ships with the intents
+  slice). The gate doesn't check this one: check that `BeginPurge` in `internal/store/sql`
+  has a non-test caller.
 
 ## 1. Release candidate
 

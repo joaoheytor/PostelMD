@@ -74,29 +74,48 @@ func TestUnlinkDeletedSecondName(t *testing.T) {
 	}
 }
 
-// TestRecordedEntry: a trash record's entry, in either layout (ADR-0022's <stamp>/<name>,
-// the old <stamp>-<name>), and nothing for a record whose op ID or name no layout makes.
+// TestRecordedEntry: a trash record's entry and its exact path, in either layout (ADR-0022's
+// <stamp>/<name>, the old <stamp>-<name>), and nothing for a record whose op ID or name no
+// layout makes. The old layout is only an imported record's (ADR-0031): a delete's record
+// names <stamp>/<name> alone, so its stamp folder <stamp>-1 (with its recorded entry gone, and
+// another one in it) is never taken for an old-layout item named "1". A symlink or special
+// file holds nothing a restore takes: nothing, never followed (ADR-0048).
 func TestRecordedEntry(t *testing.T) {
 	v, dir := newVault(t)
 	trash := filepath.Join(dir, TrashDir)
 	must(t, os.MkdirAll(filepath.Join(trash, stampT, "dir"), 0o700))
 	must(t, os.WriteFile(filepath.Join(trash, stampT+"-old.md"), []byte("12345"), 0o600))
+	must(t, os.MkdirAll(filepath.Join(trash, stampT+"-1", "other"), 0o700))
+	must(t, os.Symlink(filepath.Join(dir, "notes", "a.md"), filepath.Join(trash, stampT, "link.md")))
+	must(t, os.Symlink(filepath.Join(dir, "notes"), filepath.Join(trash, stampT+"-link")))
 	for _, c := range []struct {
 		op, name     string
+		imported     bool
 		present, dir bool
+		entry        string // under the trash; "" for none
 	}{
-		{stampT, "dir", true, true},
-		{stampT + "-old.md", "old.md", true, false},
-		{stampT, "none", false, false},
-		{stampT + "-old.md", "other.md", false, false},
-		{"..", "notes", false, false},
-		{stampT, "..", false, false},
-		{stampT, "dir/..", false, false},
+		{stampT, "dir", false, true, true, stampT + "/dir"},
+		{stampT, "dir", true, true, true, stampT + "/dir"},
+		{stampT + "-old.md", "old.md", true, true, false, stampT + "-old.md"},
+		{stampT + "-old.md", "old.md", false, false, false, ""},
+		{stampT + "-1", "1", true, true, true, stampT + "-1"},
+		{stampT + "-1", "1", false, false, false, ""},
+		{stampT, "link.md", false, false, false, ""},
+		{stampT + "-link", "link", true, false, false, ""},
+		{stampT, "none", false, false, false, ""},
+		{stampT + "-old.md", "other.md", true, false, false, ""},
+		{"..", "notes", true, false, false, ""},
+		{stampT, "..", true, false, false, ""},
+		{stampT, "dir/..", true, false, false, ""},
 	} {
-		it, err := v.RecordedEntry(c.op, c.name)
+		entry, it, err := v.RecordedEntry(c.op, c.name, c.imported)
 		must(t, err)
-		if it.Present != c.present || it.Dir != c.dir || c.present && !c.dir && it.Stat.Size != 5 {
-			t.Fatalf("RecordedEntry(%q, %q) = %+v", c.op, c.name, it)
+		want := ""
+		if c.entry != "" {
+			want = TrashDir + "/" + c.entry
+		}
+		if it.Present != c.present || it.Dir != c.dir || entry != want || c.present && !c.dir && it.Stat.Size != 5 {
+			t.Fatalf("RecordedEntry(%q, %q, imported %v) = %q, %+v; want %q", c.op, c.name, c.imported, entry, it, want)
 		}
 	}
 }

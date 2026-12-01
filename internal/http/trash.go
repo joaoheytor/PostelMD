@@ -24,7 +24,9 @@ const maxTrash = 1_000
 //	                                 size}], truncated}
 //	POST /api/v1/trash/{id}/restore  {folder, name}: move the item back; never replaces
 //	                                 anything (409). The id is a trash entry's name;
-//	                                 410 when no such item is in the trash.
+//	                                 410 when no such item is in the trash; 409
+//	                                 {code: "trash-busy"} while it is being moved into
+//	                                 or out of the trash.
 type TrashAPI struct {
 	trash Trash
 	notes *NotesAPI // for its error mapping
@@ -69,7 +71,9 @@ func (a *TrashAPI) fail(w stdhttp.ResponseWriter, r *stdhttp.Request, err error)
 		// Gone, not Not Found: the app tells it from a missing folder by the status alone.
 		writeError(w, stdhttp.StatusGone, "that item is no longer in the trash")
 	case errors.Is(err, vault.ErrTrashBusy):
-		writeError(w, stdhttp.StatusConflict, "that item is still being moved to the trash, or out of it; it can't be restored now")
+		// Its own code: the app tells it from the name clash's 409, which a new name answers.
+		writeJSON(w, stdhttp.StatusConflict, map[string]string{"code": "trash-busy",
+			"error": "that item is still being moved to the trash, or out of it; it can't be restored now"})
 	case errors.Is(err, vault.ErrNameHasSlash):
 		writeError(w, stdhttp.StatusBadRequest, "a name can't contain /")
 	case errors.Is(err, vault.ErrNotFound):

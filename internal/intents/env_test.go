@@ -43,16 +43,26 @@ func newEnv(t *testing.T) *env {
 // newEnvWith is an env whose vault holds files (path to content), each with its ID assigned.
 func newEnvWith(t *testing.T, files map[string]string) *env {
 	t.Helper()
+	return newEnvImporting(t, files, nil)
+}
+
+// newEnvImporting is newEnvWith, its first assignment also importing trash: the items a v0.1
+// trash held at the upgrade (ADR-0031), each written in files under the trash first.
+func newEnvImporting(t *testing.T, files map[string]string, trash []sqlstore.TrashImport) *env {
+	t.Helper()
 	e := &env{t: t, dir: filepath.Join(t.TempDir(), "vault"), state: filepath.Join(t.TempDir(), "state")}
 	must(t, os.MkdirAll(filepath.Join(e.dir, "notes"), 0o700))
 	must(t, os.Mkdir(e.state, 0o700))
 	for p, content := range files {
 		e.write(p, content)
 	}
+	if trash != nil { // the trash is PostelMD's: its marker, as a v0.1 vault has it (ADR-0027)
+		e.write(vault.TmpDir+"/.created-by-postelmd", "")
+	}
 	e.open()
 	obs, err := e.v.Survey(ctx)
 	must(t, err)
-	a := sqlstore.Assignment{VaultUUID: "6f1c2a7e-3b4d-4c5e-8f90-a1b2c3d4e5f6", Now: t0}
+	a := sqlstore.Assignment{VaultUUID: "6f1c2a7e-3b4d-4c5e-8f90-a1b2c3d4e5f6", Now: t0, Trash: trash}
 	for _, o := range obs {
 		st := o.Stat
 		a.Files = append(a.Files, sqlstore.NewFile{Path: o.Path, SHA256: o.SHA256[:], Stat: sqlstore.FileStat{Size: st.Size,

@@ -17,8 +17,8 @@ import (
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
-// SaveStore is the database a save, a create, a move or a delete works on: a *sqlstore.DB
-// (tests watch its calls).
+// SaveStore is the database a save, a create, a move, a delete or a restore from the trash
+// works on: a *sqlstore.DB (tests watch its calls).
 type SaveStore interface {
 	Intents(ctx context.Context) ([]sqlstore.Intent, error)
 	FileByPath(ctx context.Context, path string) (sqlstore.File, error)
@@ -32,11 +32,14 @@ type SaveStore interface {
 	TrashRecords(ctx context.Context) ([]sqlstore.TrashRecord, error)
 	BeginDelete(ctx context.Context, opID string, p sqlstore.DeleteIntent, item sqlstore.NewTrashItem, now time.Time) error
 	CompleteDelete(ctx context.Context, opID string, now time.Time) error
+	BeginRestore(ctx context.Context, opID string, p sqlstore.RestoreIntent, now time.Time) error
+	CompleteRestore(ctx context.Context, opID string, files []sqlstore.NewFile, now time.Time) error
 }
 
-// Saver saves, creates, moves and deletes notes under intents (ADR-0033's save, create, move
-// or rename, and delete; Create is in creator.go, Move in mover.go, Delete in deleter.go) once
-// the vault's file IDs are assigned.
+// Saver saves, creates, moves, deletes and restores notes under intents (ADR-0033's save,
+// create, move or rename, delete, and restore from the trash; Create is in creator.go, Move in
+// mover.go, Delete in deleter.go, RestoreTrashed in restore.go) once the vault's file IDs are
+// assigned.
 type Saver struct {
 	db  SaveStore
 	v   *vault.Vault

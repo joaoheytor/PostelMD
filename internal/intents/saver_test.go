@@ -23,6 +23,13 @@ type begins struct {
 	created []sqlstore.CreateIntent
 	moved   []sqlstore.MoveIntent
 	deleted []sqlstore.DeleteIntent
+	// restored is every restore begun, its record compare-and-set or not.
+	restored []sqlstore.RestoreIntent
+}
+
+func (b *begins) BeginRestore(ctx context.Context, opID string, p sqlstore.RestoreIntent, now time.Time) error {
+	b.restored = append(b.restored, p)
+	return b.SaveStore.BeginRestore(ctx, opID, p, now)
 }
 
 func (b *begins) BeginDelete(ctx context.Context, opID string, p sqlstore.DeleteIntent, item sqlstore.NewTrashItem, now time.Time) error {

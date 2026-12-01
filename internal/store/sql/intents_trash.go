@@ -79,16 +79,8 @@ func (db *DB) CompleteRestore(ctx context.Context, opID string, files []NewFile,
 		if err := readOpen(ctx, tx, opID, &p); err != nil {
 			return err
 		}
-		if err := freeTree(ctx, tx, string(p.To), now); err != nil {
+		if err := restoreRows(ctx, tx, p, files, now); err != nil {
 			return err
-		}
-		for _, f := range files {
-			if !under(f.Path, string(p.To)) && f.Path != string(p.To) {
-				return ErrBadIntent
-			}
-			if err := insertRow(ctx, tx, NewID(now), f.Path, f.SHA256, f.Stat); err != nil {
-				return err
-			}
 		}
 		if err := one(ctx, tx, "drop a restored trash record", "DELETE FROM trash_records WHERE op_id = ? AND state = 'restoring'",
 			p.TrashOpID); err != nil {

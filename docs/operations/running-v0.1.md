@@ -841,10 +841,12 @@ what was there in `.postelmd/recovery/<op-id>/` (`temp`, PostelMD's edit; `targe
 as the other writer left it; for a move, `source` and `destination`, each a file there, and
 nothing for a folder, which stays in the vault as it is; for a delete, `source`, the file at
 the note's path, and `entry`, the file in the trash under the delete's stamp, and nothing for
-a folder), and leaves the note alone: the scan doesn't track its path (for a move, every path
-under its source and its destination; for a delete, every path under the deleted item), and a
-save, create, move or delete of it answers `503`, until you decide. A flagged delete's item
-isn't in the trash list and can't be restored until then. It keeps serving everything else.
+a folder; for a restore from the trash, `entry`, the file in the trash, and `destination`, the
+file where it was being restored, and nothing for a folder), and leaves the note alone: the
+scan doesn't track its path (for a move, every path under its source and its destination; for
+a delete, every path under the deleted item; for a restore, every path under its
+destination), and a save, create, move or delete of it answers `503`, until you decide. A
+flagged delete's or restore's item isn't in the trash list and can't be restored until then. It keeps serving everything else.
 
 With the server stopped (the block in
 [Database lost](#database-lost-or-the-vault-marker-doesnt-match), with `set -- intents list`,
@@ -858,8 +860,8 @@ then `set -- intents resolve <op-id>`):
 2. Compare the note in the vault with the copies, and keep what you want: copy `temp` over
    the note to keep PostelMD's edit, or leave the note as it is. `target` is the note as it
    was when PostelMD found the interference.
-3. `postelmd intents resolve <op-id>` ends a flagged `save`, `create`, `move` or `delete`
-   intent (ADR-0044). A delete's op ID is its trash stamp (`20261110T143005.123456789Z`). A
+3. `postelmd intents resolve <op-id>` ends a flagged `save`, `create`, `move`, `delete` or
+   `restore` intent (ADR-0044). A delete's op ID is its trash stamp (`20261110T143005.123456789Z`). A
    flagged delete found the note or folder somewhere other than its path or the trash, or
    something else at its path or under its name in the trash, or found its database rows or
    trash record changed by another program. Resolve looks in the trash: if
@@ -874,7 +876,20 @@ then `set -- intents resolve <op-id>`):
    in the trash, resolve writes the record back from the intent and the item is listed again.
    If the record is in another state, resolve refuses with "the trash item is being purged
    or restored, or is gone": `db rebuild` is the way out
-   ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). A flagged create found another program's file where it created the note:
+   ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). A flagged restore
+   (from the trash) found the note or folder neither in the trash nor where it was being
+   restored, or something else in either place, or found its trash record or the database
+   rows at its destination changed by another program. Resolve looks at both places: if the
+   item is at its destination, the restore counts as done (its notes get new file IDs, and
+   it is no longer in the trash); if it is still in the trash, the restore didn't happen (it
+   is listed again, with its purge date unchanged, and you can restore it again; if the
+   database was edited so that its trash record is gone, resolve writes it back from the
+   intent); if it is in neither (someone moved it out of the trash by hand), its trash
+   record is removed and the next scan finds it wherever it went. It moves no file; when the
+   item is at its destination, it syncs it to disk first. If the item is in both places (one
+   file under two names), resolve refuses ("both in the trash and at its destination"):
+   remove the name you don't want, then resolve again (ADR-0048). If the trash record is
+   being purged or deleted, resolve refuses as for a delete. A flagged create found another program's file where it created the note:
    `temp` is PostelMD's new note, `target` the file there. A flagged move found the note or
    folder it was moving somewhere else, or something else in its place (another program
    moved or replaced it). A move writes no temp and removes nothing, so every file is still
@@ -899,10 +914,9 @@ It refuses, changing nothing:
   ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). Without the check,
   resolve could remove a temp that isn't the intent's, and the next correct start would sweep
   the real one;
-- a `restore` intent: "this kind of intent can't be resolved by this build". It began a
-  trash record change too, and ending it as a save is ended could let the purge delete
-  restored files. The release that writes it adds its own resolve and steps here. Until
-  then, leave the intent flagged: it blocks nothing but its paths' tracking and saves.
+- a kind of intent this build doesn't know: "this kind of intent can't be resolved by this
+  build" (a newer build wrote it). Leave the intent flagged: it blocks nothing but its paths'
+  tracking and saves.
 
 The web app doesn't show flagged intents yet
 ([#199](https://github.com/joaoheytor/PostelMD/issues/199)).

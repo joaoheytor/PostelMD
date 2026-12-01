@@ -1,6 +1,6 @@
 # ADR-0024: Restore from the trash
 
-- **Status:** Accepted; its "No intent" bullet, and what its Listing reads, are superseded by [ADR-0033](0033-v02-intents.md) (a restore has an intent; the list reads the trash records)
+- **Status:** Accepted; its "No intent" bullet, and what its Listing reads, are superseded by [ADR-0033](0033-v02-intents.md) (a restore has an intent; the list reads the trash records); the two layouts its **Naming an item** bullet accepts, and its **Listing**'s "one with more is read as an old entry", by [ADR-0048](0048-resolving-a-flagged-restore.md) (the old layout only for an imported record)
 - **Date:** 2026-11-10
 
 ## Context

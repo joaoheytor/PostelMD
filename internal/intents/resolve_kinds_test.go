@@ -29,13 +29,12 @@ func (k kindAs) Intents(ctx context.Context) ([]sqlstore.Intent, error) {
 	return all, err
 }
 
-// TestResolveRefusesTheKindsItCantEnd: this build resolves a save, a create, a move and a
-// delete (ADR-0044 to ADR-0047). A restore began a trash record change too, and a kind it
-// doesn't know began who knows what (ending its row would stop the sweep sparing its temp), so it refuses them before any
-// vault I/O: the temp, the copies and the flagged intent stay as they were, and nothing is
-// audited.
+// TestResolveRefusesTheKindsItCantEnd: this build resolves a save, a create, a move, a delete
+// and a restore (ADR-0044 to ADR-0048). A kind it doesn't know began who knows what (ending
+// its row would stop the sweep sparing its temp), so it refuses it before any vault I/O: the
+// temp, the copies and the flagged intent stay as they were, and nothing is audited.
 func TestResolveRefusesTheKindsItCantEnd(t *testing.T) {
-	for _, kind := range []string{sqlstore.IntentRestore, "rename-tag"} {
+	for _, kind := range []string{"rename-tag"} {
 		t.Run(kind, func(t *testing.T) {
 			e := flaggedWithTemp(t, "draft", "")
 			e.wrap = func(s Store) Store { return kindAs{s, kind} }

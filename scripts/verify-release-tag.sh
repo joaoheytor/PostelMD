@@ -125,10 +125,11 @@ if [ "$format" -ge 2 ]; then
     { isnum "$on" && [ "$on" -le "$format" ]; } ||
       f2 "db rebuild and vault claim are off (errBeforeFormat2, identityCommandsReady in cmd/postelmd/rebuild_linux.go)"
   fi
-  # Intent recovery flags every kind whose recovery hasn't shipped through one function,
-  # noRecoveryYet (ADR-0033); the PR that ships the last kind deletes it. While any non-test
-  # file under internal/ names it, an interrupted create, move, delete or restore would stop
-  # its paths until an operator steps in, so the release waits.
+  # Intent recovery flagged every kind whose recovery hadn't shipped through one function,
+  # noRecoveryYet (ADR-0033); restores from the trash, the last kind, deleted it (#212). The
+  # check stays so it can't come back unnoticed: while any non-test file under internal/ names
+  # it, an interrupted operation of that kind would stop its paths until an operator steps in,
+  # so the release waits.
   if found -q -w noRecoveryYet "$commit" -- 'internal/*.go' ':!*_test.go'; then
     f2 "intent recovery is unfinished (noRecoveryYet in internal/intents)"
   fi

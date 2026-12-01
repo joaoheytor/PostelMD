@@ -120,16 +120,18 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
 - `postelmd intents list` and `postelmd intents resolve <op-id>`, offline commands for the
   operations a crash interrupted (intents, data format 2). `list` shows each one's op ID,
   kind, state, time and its folder of copies in `.postelmd/recovery/`. `resolve` ends a
-  flagged save, create, move or delete (one that found another program changing the note or
+  flagged save, create, move, delete or restore from the trash (one that found another program changing the note or
   folder meanwhile) once you have kept what you want from the copies. It runs the vault check a
   start runs first. It removes the temp file only after a copy of it is in
   `recovery/<op-id>/`, and keeps the copies. It writes `intent.resolving` and
   `intent.resolved` audit records, and lets the scan track the paths again; after a move,
   each file at the destination keeps its own file ID only if it is the same file (ADR-0046);
   a delete counts as done only if the deleted item is in the trash, and is then listed there
-  with 7 days before the purge counted from the resolve (ADR-0047).
-  It refuses an open intent, which the next start finishes, and a restore from the trash,
-  which a later release learns to resolve (ADR-0044). See the
+  with 7 days before the purge counted from the resolve (ADR-0047); a restore counts as done
+  if the item is at its destination (its notes get new IDs), as not done if it is still in
+  the trash (listed and restorable again), and if it is in neither, its trash record is
+  removed and the scan finds it wherever it went (ADR-0048).
+  It refuses an open intent, which the next start finishes. See the
   runbook's "Flagged intents: list and resolve".
 - Saves are crash-safe under a durable intent (data format 2, ADR-0033). A save, and a
   restore from history, records what it is about to write in `app.db` before it touches the
@@ -172,6 +174,16 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   and one still being deleted can't be restored (`409`). A delete answers `503` when an
   unfinished or flagged intent names a path under the item, or, once, when a folder with its
   trash stamp appeared in the trash meanwhile (retry it).
+- Restoring a note or folder from the trash is crash-safe under a durable intent too (data
+  format 2, ADR-0033, ADR-0048). A restore records the item and its destination in `app.db`
+  before it moves the item out of the trash, and gives every note in it a new file ID, and
+  removes its trash record, in the same transaction that ends the intent. After a crash or
+  power loss at any step, the next start finishes it (the item is at its destination and no
+  longer listed) or undoes it (the item is in the trash and listed). A restore takes only the
+  item its trash record names: another file put in its trash folder by hand, or a symlink, is
+  never restored or listed. A restore of an item being deleted, restored or purged answers
+  `409` with the code `trash-busy`, which the name clash's `409` doesn't have; a destination
+  an unfinished or flagged intent holds answers `503`.
 
 ### Changed
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as

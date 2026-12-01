@@ -9,9 +9,9 @@ import (
 )
 
 // Saving is the vault the API serves once its file IDs are assigned: saves, restores from
-// history, creates, moves and deletes go through the Saver, under intents (ADR-0033), the
-// trash list reads the trash records, and a restore from the trash checks its record first;
-// everything else is the vault's.
+// history, creates, moves, deletes and restores from the trash go through the Saver, under
+// intents (ADR-0033, ADR-0048), and the trash list reads the trash records; everything else
+// is the vault's.
 type Saving struct {
 	*vault.Vault
 	Saver *Saver
