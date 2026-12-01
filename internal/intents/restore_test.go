@@ -262,24 +262,39 @@ func TestARestoreRacingThePurgeIsBusy(t *testing.T) {
 // last restore row). It never answers success for an item it didn't restore.
 func TestARestoreOfAnEntrySwappedBeforeItsRename(t *testing.T) {
 	for _, c := range deleteCases {
-		t.Run(c.name, func(t *testing.T) {
-			e, _ := trashedEnv(t, c)
-			s, _ := e.saver()
-			entry := filepath.Join(e.dir, c.entry())
-			s.afterTemp = func() {
-				must(t, os.Rename(entry, filepath.Join(e.dir, "away")))
-				must(t, os.Symlink("/etc/passwd", entry))
-			}
-			if to, err := s.RestoreTrashed(ctx, stampA, c.folderOf(), ""); !errors.Is(err, ErrNotRestored) {
-				t.Fatalf("restore of a swapped entry = %q, %v; want ErrNotRestored", to, err)
-			}
-			if _, there := e.intent(); !there {
-				t.Fatal("the swapped restore's intent ended; want it left for recovery")
-			}
-			if tot := e.recover(); tot.Flagged != 1 {
-				t.Fatalf("recovery %+v, want the swapped restore flagged", tot)
-			}
-		})
+		for _, swap := range []string{"symlink", "another"} {
+			t.Run(c.name+"/"+swap, func(t *testing.T) {
+				e, _ := trashedEnv(t, c)
+				s, _ := e.saver()
+				entry := filepath.Join(e.dir, c.entry())
+				s.afterTemp = func() {
+					must(t, os.Rename(entry, filepath.Join(e.dir, "away")))
+					switch {
+					case swap == "symlink":
+						must(t, os.Symlink("nowhere", entry))
+					case c.folder:
+						must(t, os.Mkdir(entry, 0o700)) // another item of the kind: another inode
+					default:
+						must(t, os.WriteFile(entry, []byte("outside"), 0o600))
+					}
+				}
+				swappedRestore(t, e, s, c)
+			})
+		}
+	}
+}
+
+// swappedRestore checks a restore of c whose entry was swapped after its intent began.
+func swappedRestore(t *testing.T, e *env, s *Saver, c deleteCase) {
+	t.Helper()
+	if to, err := s.RestoreTrashed(ctx, stampA, c.folderOf(), ""); !errors.Is(err, ErrNotRestored) {
+		t.Fatalf("restore of a swapped entry = %q, %v; want ErrNotRestored", to, err)
+	}
+	if _, there := e.intent(); !there {
+		t.Fatal("the swapped restore's intent ended; want it left for recovery")
+	}
+	if tot := e.recover(); tot.Flagged != 1 {
+		t.Fatalf("recovery %+v, want the swapped restore flagged", tot)
 	}
 }
 
