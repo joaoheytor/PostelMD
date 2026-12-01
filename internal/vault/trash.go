@@ -185,18 +185,15 @@ func trashedItem(id, name string, at time.Time, e iofs.DirEntry, src, folder str
 // stamp folder with a remove that only takes an empty directory. A crash between them
 // leaves that empty folder, which the listing skips; failing to remove it doesn't undo the
 // restore, so it is only logged.
+//
+// This is the MVP's restore (data format 1, no trash records). From data format 2 a restore
+// runs under an intent, on the entry its record names (intents.Saver.RestoreTrashed, ADR-0048).
 func (v *Vault) RestoreTrashed(ctx context.Context, id, folder, name string) (string, error) {
 	unlock, err := v.writeLock(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	return v.RestoreTrashedLocked(id, folder, name)
-}
-
-// RestoreTrashedLocked is RestoreTrashed for a caller that holds the vault mutex (Locked):
-// intents.Saving checks the item's trash record first, under the same hold.
-func (v *Vault) RestoreTrashedLocked(id, folder, name string) (string, error) {
 	t, err := v.findTrashed(id)
 	if err != nil {
 		return "", err

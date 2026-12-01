@@ -155,6 +155,19 @@ func intentCases() map[string]intentCase {
 			func(ctx context.Context, db *DB) error { return db.ResolveDelete(ctx, stamp, true, t0) }},
 		"delete-resolve-not-applied": {"resolve", then(holdUnderNotes, del, flagged(stamp)),
 			func(ctx context.Context, db *DB) error { return db.ResolveDelete(ctx, stamp, false, t0) }},
+		// The resolve of a restore found at its destination frees it and gives its files new
+		// IDs; one still in the trash puts the record back to trashed; one found nowhere
+		// removes the record (ADR-0048).
+		"restore-resolve-applied": {"resolve", then(staleIn("drafts"), restore, flagged(opA)), func(ctx context.Context, db *DB) error {
+			return db.ResolveRestore(ctx, opA, RestoreResolution{Ending: RestoreApplied,
+				Files: []NewFile{{Path: "drafts/x.md", SHA256: sum(6), Stat: FileStat{Inode: 60}}}}, t0)
+		}},
+		"restore-resolve-not-applied": {"resolve", then(restore, flagged(opA)), func(ctx context.Context, db *DB) error {
+			return db.ResolveRestore(ctx, opA, RestoreResolution{Ending: RestoreNotApplied}, t0)
+		}},
+		"restore-resolve-nowhere": {"resolve", then(restore, flagged(opA)), func(ctx context.Context, db *DB) error {
+			return db.ResolveRestore(ctx, opA, RestoreResolution{Ending: RestoreNowhere}, t0)
+		}},
 		"purge-begin": {"purge-begin", nothing, func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) }},
 		"purge-drop": {"trash-drop", func(ctx context.Context, db *DB) error { return db.BeginPurge(ctx, purged) },
 			func(ctx context.Context, db *DB) error { return db.DropTrashRecord(ctx, purged, "purging") }},

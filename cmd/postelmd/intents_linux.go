@@ -99,21 +99,33 @@ func intentsResolve(cfg config.Config, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		msg := fmt.Sprintf("Resolved the %s intent %s: the next scan decides its paths again.", res.Kind, cfg.OpID)
-		switch {
-		case res.TempRemoved:
-			msg += " Its temp was removed, after its copy was made."
-		case res.TempLeft:
-			msg += " Its temp isn't a regular file: the next start removes it."
-		case res.Kind == sqlstore.IntentDelete && res.Applied:
-			msg += " The deleted item is in the trash: it is listed there now, and restorable."
-		case res.Kind == sqlstore.IntentDelete:
-			msg += " The deleted item isn't in the trash: the delete didn't happen."
-		}
-		if res.Copies != "" {
-			msg += " Its copies stay in " + res.Copies + "."
-		}
-		_, err = fmt.Fprintln(stdout, msg)
+		_, err = fmt.Fprintln(stdout, resolvedMessage(res, cfg.OpID))
 		return err
 	})
+}
+
+// resolvedMessage is what intents resolve prints once it has ended the intent opID.
+func resolvedMessage(res intents.Resolution, opID string) string {
+	msg := fmt.Sprintf("Resolved the %s intent %s: the next scan decides its paths again.", res.Kind, opID)
+	switch {
+	case res.TempRemoved:
+		msg += " Its temp was removed, after its copy was made."
+	case res.TempLeft:
+		msg += " Its temp isn't a regular file: the next start removes it."
+	case res.Kind == sqlstore.IntentDelete && res.Applied:
+		msg += " The deleted item is in the trash: it is listed there now, and restorable."
+	case res.Kind == sqlstore.IntentDelete:
+		msg += " The deleted item isn't in the trash: the delete didn't happen."
+	case res.Kind == sqlstore.IntentRestore && res.Applied:
+		msg += " The restored item is at its destination: its files have new IDs, and it is no longer in the trash."
+	case res.Kind == sqlstore.IntentRestore && res.Nowhere:
+		msg += " The restored item is neither in the trash nor at its destination: its trash record is removed, " +
+			"and the scan finds it wherever it went."
+	case res.Kind == sqlstore.IntentRestore:
+		msg += " The restored item is still in the trash: the restore didn't happen; it is listed there, and restorable."
+	}
+	if res.Copies != "" {
+		msg += " Its copies stay in " + res.Copies + "."
+	}
+	return msg
 }

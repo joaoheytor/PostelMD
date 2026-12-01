@@ -6,7 +6,10 @@
   for a delete, that same clause, the last sentence of its **Roll forward** bullet, "and the
   disk only for a file's size" in its **The trash list** bullet, and, for a delete resolved as
   applied, the 7 days in its **Purge** bullet, are superseded by
-  [ADR-0047](0047-resolving-a-flagged-delete.md)
+  [ADR-0047](0047-resolving-a-flagged-delete.md); for a restore, the first clause of its
+  **Flag** bullet, the last sentence of its **Roll forward** bullet, and "entry E =
+  `<op-id>/<name>` in the trash" in its **Restore** table's heading, are superseded by
+  [ADR-0048](0048-resolving-a-flagged-restore.md)
 - **Date:** 2026-11-12; the slice's open points settled 2026-11-18, before acceptance
 
 ## Context
@@ -331,4 +334,7 @@ adds the crash test for its rows, under the process-kill and power-loss models.
 - **2026-11-30, resolving a flagged delete, what a flagged delete copies, its roll forward's
   flag, the trash list's gone entries, and the purge clock of a resolved delete.** See
   [ADR-0047](0047-resolving-a-flagged-delete.md).
+- **2026-12-01, resolving a flagged restore, what a flagged restore copies, its roll
+  forward's flag, and which trash entry a restore takes.** See
+  [ADR-0048](0048-resolving-a-flagged-restore.md).
 

@@ -48,7 +48,8 @@ closes. Dates are deliberately omitted (FrankMD lesson: every estimate was low; 
         half-done purge); every row of every table, including "appeared externally", and a
         state outside the table landing in interference; `rename-checked` and the delete
         fallback on a filesystem without `RENAME_NOREPLACE`; a crash at each step of a
-        **restore from trash**, and a restore racing the purge (exactly one wins);
+        **restore from trash**, and a restore racing the purge (exactly one wins; done for
+        the restore: `TestRestoreCrashEverywhere`, `TestARestoreRacingThePurgeIsBusy`);
         a commit message containing a token is rejected before the commit is written;
       - **reconcile:** a file replaced by rename between two scans keeps its ID (absence needs
         two passes); a file really deleted is tombstoned on the second pass;
@@ -239,9 +240,18 @@ The order after v0.1 is a starting point; the MVP's findings decide it.
     `EEXIST` on the stamp folder's `mkdir`; `TestRecoverADelete` builds every row,
     `TestDeleteTable` the folder's "same / present / same", which no disk can show;
     `TestDeleteRecoveryCrashEverywhere` kills recovery itself, twice);
-  - restore from the trash and the purge (`trashed` → `purging` committed before the first
-    removal; a restore of a `purging` record is `409`), crashed at every step, reach
-    ADR-0033's rows;
+  - a restore from the trash of a file or a folder crashed at every step reaches ADR-0033's
+    Restore rows (done in `internal/intents`: `TestRestoreCrashEverywhere` kills a restore at
+    each vault step and each database commit, under both models, the power loss kept in
+    place so each item keeps its inode, and the next start leaves the item in the trash with
+    a `trashed` record, or at its destination with new IDs and no record, a folder a power
+    loss left at both places flagged; `TestRestoreCrashInItsRace` reaches the `409` race's
+    row; `TestRecoverARestore` builds every row, `TestRestoreTable` the folder's "same /
+    same", which no disk can show; `TestRestoreRecoveryCrashEverywhere` kills recovery
+    itself, twice; `TestARestoreRacingThePurgeIsBusy`: a restore of a `purging` record is
+    `409`);
+  - the purge (`trashed` → `purging` committed before the first removal), crashed at every
+    step, reaches ADR-0033's rows;
   - every transaction that begins, completes, drops or flags an intent, or changes a trash
     record's state, killed before its commit leaves `app.db` as it was, and killed after it
     as a run that wasn't killed leaves it (done in `internal/store/sql`:

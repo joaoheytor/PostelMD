@@ -1,6 +1,9 @@
 # ADR-0047: Resolving a flagged delete, what it copies, and the trash list's gone entries
 
-- **Status:** Accepted (with ADR-0033's deletes slice, the first code that depends on it)
+- **Status:** Accepted (with ADR-0033's deletes slice, the first code that depends on it);
+  the opening of its "What ending does, per kind" bullet, and "to skip a record whose entry
+  has gone" in its **The trash list** bullet (a symlink counts as gone), are superseded by
+  [ADR-0048](0048-resolving-a-flagged-restore.md)
 - **Date:** 2026-11-30
 
 ## Context

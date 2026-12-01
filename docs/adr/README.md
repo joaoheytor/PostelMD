@@ -53,7 +53,7 @@ ID + generation ETag flips it.
 | [0021](0021-mermaid-in-a-sandboxed-frame.md) | Mermaid renders in a sandboxed frame, shown as images | Accepted |
 | [0022](0022-mvp-trash-layout.md) | The MVP trash keeps each item's name in a folder of its own | Accepted (no intent: see 0033) |
 | [0023](0023-a-draft-key-per-note-session.md) | A draft key per note session | Accepted |
-| [0024](0024-restore-from-the-trash.md) | Restore from the trash | Accepted (no intent, and the listing's source: see 0033) |
+| [0024](0024-restore-from-the-trash.md) | Restore from the trash | Accepted (no intent, and the listing's source: see 0033; the old layout only for an imported record: see 0048) |
 | [0025](0025-data-format-version.md) | A data format number in /data | Accepted |
 | [0026](0026-nested-repositories-in-the-vault.md) | Nested repositories in the vault are left out of commits | Accepted (`.git` match: see 0028) |
 | [0027](0027-landed-retries-and-the-adoption-marker.md) | Landed retries and the adoption marker | Accepted (`412` over a file too large to read: see 0029; the marker's content: see 0031; the sweep: see 0033) |
@@ -62,7 +62,7 @@ ID + generation ETag flips it.
 | [0030](0030-v02-storage-sqlite.md) | v0.2 storage: SQLite in /data, its driver, migrations and data format 2 | Accepted (damaged database at format 1, follow-up 2's parts: see 0034; the fix for a marker that is a symlink, folder or special file: see 0031; `db rebuild`'s step 2 file list and step 3's "left in place": see 0040; the first upgrade's crash rows and step 1's kept copy: see 0041; the rollback's step 1 file list and step 4's write: see 0043) |
 | [0031](0031-v02-file-identity.md) | v0.2 file identity: IDs, generations, renames and tombstones | Accepted |
 | [0032](0032-v02-etag-and-api.md) | v0.2 ETag and API: ID + generation + hash, and saves by file ID | Proposed |
-| [0033](0033-v02-intents.md) | v0.2 intents: saves, creates and structural operations | Accepted (what a flagged move copies: see 0046; what a flagged delete copies, its roll forward's flag, the trash list's gone entries, and the purge clock of a resolved delete: see 0047) |
+| [0033](0033-v02-intents.md) | v0.2 intents: saves, creates and structural operations | Accepted (what a flagged move copies: see 0046; what a flagged delete copies, its roll forward's flag, the trash list's gone entries, and the purge clock of a resolved delete: see 0047; what a flagged restore copies, its roll forward's flag, and the restore's entry: see 0048) |
 | [0034](0034-app-db-before-format-2.md) | app.db in serve before data format 2 | Accepted |
 | [0035](0035-db-rollback.md) | `postelmd db rollback` and retiring `migrate.intent` | Accepted |
 | [0036](0036-the-startup-scan.md) | The startup scan: one transaction per pass, re-checked under the vault mutex | Accepted (a read's full pass after a failed one: see 0037) |
@@ -76,4 +76,5 @@ ID + generation ETag flips it.
 | [0044](0044-resolving-a-flagged-intent-offline.md) | Resolving a flagged intent offline | Accepted (a create resolved too: see 0045) |
 | [0045](0045-resolving-a-flagged-create.md) | Resolving a flagged create | Accepted (a move resolved too: see 0046) |
 | [0046](0046-resolving-a-flagged-move.md) | Resolving a flagged move | Accepted (a delete resolved too: see 0047) |
-| [0047](0047-resolving-a-flagged-delete.md) | Resolving a flagged delete, what it copies, and the trash list's gone entries | Accepted |
+| [0047](0047-resolving-a-flagged-delete.md) | Resolving a flagged delete, what it copies, and the trash list's gone entries | Accepted (a restore resolved too, and a symlink entry gone: see 0048) |
+| [0048](0048-resolving-a-flagged-restore.md) | Resolving a flagged restore, and which trash entry a restore takes | Accepted |

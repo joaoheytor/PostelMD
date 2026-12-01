@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joaoheytor/PostelMD/internal/intents"
 	"github.com/joaoheytor/PostelMD/internal/store/lock"
 	sqlstore "github.com/joaoheytor/PostelMD/internal/store/sql"
 	"github.com/joaoheytor/PostelMD/internal/vault"
@@ -99,4 +100,24 @@ func TestIntentsCommandsNeedTheServerStopped(t *testing.T) {
 	}
 	must(t, lk.Release())
 	stillFlagged(t, data, temp)
+}
+
+// TestResolvedMessages: intents resolve says what each ending of a delete and a restore did
+// (ADR-0047, ADR-0048), so the operator knows where the item is.
+func TestResolvedMessages(t *testing.T) {
+	for _, c := range []struct {
+		res  intents.Resolution
+		want string
+	}{
+		{intents.Resolution{Kind: sqlstore.IntentDelete, Applied: true}, "is in the trash"},
+		{intents.Resolution{Kind: sqlstore.IntentDelete}, "the delete didn't happen"},
+		{intents.Resolution{Kind: sqlstore.IntentRestore, Applied: true}, "is at its destination"},
+		{intents.Resolution{Kind: sqlstore.IntentRestore}, "the restore didn't happen"},
+		{intents.Resolution{Kind: sqlstore.IntentRestore, Nowhere: true}, "its trash record is removed"},
+		{intents.Resolution{Kind: sqlstore.IntentRestore, Copies: "/state/recovery/x"}, "copies stay in /state/recovery/x"},
+	} {
+		if got := resolvedMessage(c.res, intentA); !strings.Contains(got, c.want) || !strings.Contains(got, intentA) {
+			t.Errorf("resolvedMessage(%+v) = %q; want it to say %q", c.res, got, c.want)
+		}
+	}
 }

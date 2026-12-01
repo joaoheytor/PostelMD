@@ -83,23 +83,30 @@ func (s *Saver) checkMove(from, to string) (vault.Item, error) {
 	if !src.Present {
 		return src, fmt.Errorf("%w: nothing to move", vault.ErrNotFound)
 	}
+	return src, s.checkDestination(to)
+}
+
+// checkDestination answers what a no-clobber rename onto to would, before it: something at
+// to is ErrExists, no folder for it ErrNotFound. A move and a restore check it before they
+// begin their intent.
+func (s *Saver) checkDestination(to string) error {
 	dst, err := s.v.ItemAt(to)
 	if err != nil {
-		return src, err
+		return err
 	}
 	if dst.Present {
-		return src, fmt.Errorf("%w: the destination is taken", vault.ErrExists)
+		return fmt.Errorf("%w: the destination is taken", vault.ErrExists)
 	}
 	if dir := path.Dir(to); dir != "." {
 		in, err := s.v.ItemAt(dir)
 		if err != nil {
-			return src, err
+			return err
 		}
 		if !in.Present || !in.Dir {
-			return src, fmt.Errorf("%w: no folder for the destination", vault.ErrNotFound)
+			return fmt.Errorf("%w: no folder for the destination", vault.ErrNotFound)
 		}
 	}
-	return src, nil
+	return nil
 }
 
 // movedStats is the stat a moved file's row takes with it. A rename changes only the renamed

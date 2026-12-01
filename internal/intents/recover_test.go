@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	sqlstore "github.com/joaoheytor/PostelMD/internal/store/sql"
-	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
 // TestInterferenceIsFlaggedAndAudited: a flagged intent stays, its sides are copied, and the
@@ -36,27 +35,6 @@ func TestInterferenceIsFlaggedAndAudited(t *testing.T) {
 	}
 	if in, ok := e.intent(); !ok || !in.Flagged {
 		t.Fatal("the flagged intent is gone")
-	}
-}
-
-// TestAKindWithNoRecoveryYetIsFlagged: a kind this build has no recovery for yet is
-// interference: never guessed at. (A payload that doesn't decode takes the same path; the
-// store refuses to write one, so only store/sql's tests can make it.)
-func TestAKindWithNoRecoveryYetIsFlagged(t *testing.T) {
-	e := newEnv(t)
-	r := e.row()
-	const stamp = "20261118T090000.000000000Z"
-	must(t, e.db.BeginDelete(ctx, stamp, sqlstore.DeleteIntent{Path: "notes/a.md", Device: r.Stat.Device,
-		Inode: r.Stat.Inode, Files: []sqlstore.Affected{{ID: r.ID, Generation: r.Generation, Path: "notes/a.md"}},
-		Mechanism: sqlstore.MechanismNoReplace}, sqlstore.NewTrashItem{Name: "a.md", OriginalPath: "notes/a.md", Kind: "file"}, t0))
-	must(t, e.db.CompleteDelete(ctx, stamp, t0))
-	must(t, e.db.BeginRestore(ctx, opA, sqlstore.RestoreIntent{TrashOpID: stamp, Entry: vault.TrashDir + "/" + stamp + "/a.md",
-		To: "notes/a.md", Device: r.Stat.Device, Inode: r.Stat.Inode, Mechanism: sqlstore.MechanismNoReplace}, t0))
-	e.write(e.temp(), "new")
-	e.recover()
-	copied, err := os.ReadFile(filepath.Join(e.state, "recovery", opA, "temp")) //nolint:gosec // G304: the test's own state
-	if in, ok := e.intent(); !ok || !in.Flagged || err != nil || string(copied) != "new" {
-		t.Fatalf("intent %+v, %v, copy %q (%v); want it flagged, its temp copied", in, ok, copied, err)
 	}
 }
 

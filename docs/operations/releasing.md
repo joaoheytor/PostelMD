@@ -52,8 +52,9 @@ or reused.
     (`into a new folder`, `nothing is lost`), since every caller shows that text. True on
     `main` since #196: the check only guards against a regression;
   - intent recovery for every kind of intent (ADR-0033): no non-test file under `internal/`
-    names `noRecoveryYet`, the one function that flags the kinds whose recovery hasn't
-    shipped. The PR that ships the last kind deletes it.
+    names `noRecoveryYet`, the one function that flagged the kinds whose recovery hadn't
+    shipped. Restores from the trash, the last kind, deleted it (#212): the check only guards
+    against a regression.
 
   The release notes of that release say, first, to copy the data before upgrading, and link
   the runbook.
