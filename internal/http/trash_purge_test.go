@@ -68,6 +68,14 @@ func TestThePurgeRoutesAnswer(t *testing.T) {
 	if w := serveTrash(purgingTrash{err: vault.ErrTrashBusy, purgedID: &id}, "DELETE", "/api/v1/trash"); w.Code != stdhttp.StatusConflict {
 		t.Fatalf("empty failing = %d %s", w.Code, w.Body.String())
 	}
+	// A removal that fails (EmptyTrash's real failure, an I/O error) is a 500 that names no path.
+	broken := errors.New("remove .postelmd-trash/x/notes: input/output error")
+	for _, path := range []string{"/api/v1/trash/20261118T090000.000000000Z", "/api/v1/trash"} {
+		w := serveTrash(purgingTrash{err: broken, purged: 1, purgedID: &id}, "DELETE", path)
+		if w.Code != stdhttp.StatusInternalServerError || strings.Contains(w.Body.String(), "postelmd-trash") {
+			t.Fatalf("DELETE %s failing = %d %s", path, w.Code, w.Body.String())
+		}
+	}
 	for _, path := range []string{"/api/v1/trash/x", "/api/v1/trash"} {
 		if w := serveTrash(refusingTrash{}, "DELETE", path); w.Code != stdhttp.StatusNotFound {
 			t.Fatalf("DELETE %s on the MVP's vault = %d %s", path, w.Code, w.Body.String())

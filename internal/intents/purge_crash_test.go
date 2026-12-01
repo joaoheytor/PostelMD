@@ -150,6 +150,9 @@ func (e *env) checkPurgeRecovered(t *testing.T, c deleteCase, before map[string]
 		return
 	}
 	e.checkPurged(t, c, before)
+	if len(e.audits(t, "trash.purged")) == 0 { // at least once: a crash may repeat it, never lose it
+		t.Fatal("the item went with no trash.purged audit event")
+	}
 }
 
 // losePurgeInPlace turns e.dir, as the process kill left it, into what a power loss at that

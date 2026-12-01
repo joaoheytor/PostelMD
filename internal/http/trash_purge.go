@@ -34,8 +34,9 @@ func (a *TrashAPI) purge(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 }
 
 // empty serves DELETE /api/v1/trash: every item in the trash is removed for good, and 200
-// answers once they are gone, with {purged, busy}: how many went, and how many a restore or
-// another purge took first (they stay; the list shows those still there).
+// answers once they are gone, with {purged, busy}: how many this call removed, and how many a
+// restore or another purge took first (a restore's stay; another purge's go all the same; the
+// list shows what is still there).
 func (a *TrashAPI) empty(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	p, ok := a.trash.(TrashPurger)
 	if !ok {

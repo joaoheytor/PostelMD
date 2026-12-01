@@ -132,10 +132,30 @@ func notGone(err error) error {
 	return err
 }
 
+// PurgedEntry is RecordedEntry for the purge (ADR-0049): the same entry, except that a folder
+// named like a stamp folder (<stamp> or <stamp>-N) is never taken whole. An imported record
+// whose op ID is <stamp>-N and whose name is N names both <stamp>-N/N and, in the old layout,
+// <stamp>-N itself; when the first isn't there, the folder may be a stamp folder holding
+// other files (or one whose entry an earlier run of the purge removed), so it is left in the
+// trash (left), and the purge goes on as for an entry that has gone. A regular file there is
+// only ever the old layout's item: it is taken.
+func (v *Vault) PurgedEntry(opID, name string, imported bool) (entry string, left bool, err error) {
+	entry, it, err := v.RecordedEntry(opID, name, imported)
+	if err != nil || entry != TrashDir+"/"+opID || !newEntry.MatchString(opID) || !it.Dir {
+		return entry, false, err
+	}
+	return "", true, nil
+}
+
 // TrashLogID is what logs and audit events name trash record opID by (CLAUDE.md rule 15): a
 // stamp folder's op ID as it is (a time, with its -N), and for an old-layout entry, whose op
-// ID is <stamp>-<name> and so holds the item's name, its stamp alone with "-*".
-func TrashLogID(opID string) string {
+// ID is <stamp>-<name> and so holds the item's name, its stamp alone with "-*". The op ID of
+// an imported record (imported) may be an old-layout entry whose name looks like a -N, so its
+// suffix is never logged.
+func TrashLogID(opID string, imported bool) string {
+	if m := oldEntry.FindStringSubmatch(opID); m != nil && imported {
+		return m[1] + "-*"
+	}
 	if newEntry.MatchString(opID) {
 		return opID
 	}

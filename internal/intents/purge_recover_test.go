@@ -54,8 +54,10 @@ func TestRecoverThePurgeTable(t *testing.T) {
 					}
 					e.checkTombstones(t, c, before)
 				default:
-					if tot.Resumed != 1 || len(e.audits(t, "trash.purged")) != 1 {
-						t.Fatalf("recovery %+v; want the purge resumed", tot)
+					ev := e.audits(t, "trash.purged")
+					there := row.entry == "whole" || row.entry == "partial" && c.folder // a file partly removed is gone
+					if tot.Resumed != 1 || len(ev) != 1 || ev[0]["trigger"] != "recovery" || ev[0]["entry_was_there"] != there {
+						t.Fatalf("recovery %+v, audit %v; want the purge resumed", tot, ev)
 					}
 					e.checkPurged(t, c, before)
 				}

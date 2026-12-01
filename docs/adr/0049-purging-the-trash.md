@@ -38,12 +38,23 @@ Supersedes, and nothing else in them:
   record the upgrade imported, as for a restore, ADR-0048), is removed bottom-up, never
   following a symlink (one inside a purged folder is unlinked itself), each folder synced once
   empty and before its removal, then the entry's folder synced; for a stamp folder's record,
-  the stamp folder is removed if empty and the trash synced; then the record is deleted. The
-  tombstones stay. Anything else in the stamp folder (a shell user's file) stays, and so does
-  the folder. Every step tolerates what an earlier run removed, so calling the purge again
-  resumes it. No vault mutex: the trash is reserved and the record's state excludes a restore.
-  One process never runs two purges of one record: a purge claims the record in memory before
-  its compare-and-set.
+  the stamp folder is removed if empty and the trash synced; then the audit event is recorded,
+  then the record is deleted. The tombstones stay. Anything else in the stamp folder (a shell
+  user's file) stays, and so does the folder. Every step tolerates what an earlier run
+  removed, so calling the purge again resumes it; a record already gone when the purge comes
+  to delete it is the purge done. No vault mutex: the trash is reserved and the record's state
+  excludes a restore. One process never runs two purges of one record: a purge claims the
+  record in memory before its compare-and-set.
+- **A folder named like a stamp folder is never taken whole.** An imported record (no original
+  path: the upgrade's import, `db rebuild`, `intents resolve` writing a record back) whose op
+  ID is `<stamp>-N` and whose name is `N` names two entries: `<stamp>-N/N` and, in the old
+  layout, `<stamp>-N` itself. When the first isn't there (never was, or a purge removed it and
+  died before deleting the record), the folder may be a stamp folder holding a shell user's
+  files, so the purge leaves it in the trash, logs a warning with its trash ID, and goes on as
+  for an entry that has gone (the record is deleted; `entry_left` in the audit event). The
+  folder stays unlisted until the operator removes it by hand; if it was in fact a v0.1 folder
+  named `N`, nothing in it is lost. A regular file at `<stamp>-N` is only ever the old
+  layout's item, and is purged. A restore keeps ADR-0048's rule (it moves, never removes).
 - **When it runs.**
   - The job: once when the server is ready, then every hour, until the server stops (its
     goroutine follows the server's context and is stopped and waited for before the vault and
@@ -74,11 +85,14 @@ Supersedes, and nothing else in them:
   the state directory's `recovery/` (an intent's `recovery/<op-id>/`, `db rebuild`'s
   `recovery/rebuild-*/`, a copy a crash left half made) is removed whole once its own
   modification time, read without following a symlink, is more than 7 days old; a symlink is
-  removed as the link. An entry whose name is the op ID of an intent still open or flagged is
-  kept, however old: it holds what the operator decides on. Once the intent ends, its copies
-  follow the 7 days from their own time, so an old one goes at the next round. Only start-up
-  recovery and the offline commands write copies, never the running server, so the expiry never
-  races a copy being written.
+  removed as the link. Every read and removal goes through an `os.Root` opened on `recovery/`,
+  checked to be the folder first read without following a symlink, so a `recovery/` swapped
+  for a symlink is never followed. An entry whose name is the op ID of an intent still open or
+  flagged is kept, however old: it holds what the operator decides on. `intents resolve` sets
+  the time of the intent's `recovery/<op-id>/` folder to the resolve's, durably and before the
+  intent ends, so its copies are kept 7 days from the resolve, as its message says. Only
+  start-up recovery and the offline commands write copies, never the running server, so the
+  expiry never races a copy being written.
 - **The API** (both behind a session, checked on every request, rule 16; non-safe methods, so
   the cross-origin protection applies):
   - `DELETE /api/v1/trash/{id}` purges one item now and answers `204` once its entry and its
@@ -87,10 +101,13 @@ Supersedes, and nothing else in them:
     (as a restore, ADR-0048). A `trashed` record whose entry has gone (removed by hand) is
     purged all the same: `204`, its record deleted.
   - `DELETE /api/v1/trash` purges every `trashed` record, oldest delete first, and answers
-    `200` with `{"purged": n, "busy": b}` once they are gone: `busy` counts the records a
-    restore or another purge took between the read and the compare-and-set, which stay. A
-    record in another state when it starts isn't counted. The first failure answers `500`; what
-    went before it is gone.
+    `200` with `{"purged": n, "busy": b}` once they are gone: `purged` counts the records this
+    call removed; `busy` the records a restore or another purge took between the read and the
+    compare-and-set (a restore's stay; one the job's purge took goes all the same). A record in
+    another state when it starts isn't counted. The request's context is checked before each
+    record's compare-and-set, so a client that goes away stops it between items. The first
+    failure answers `500`; what went before it is gone, and no `trash.emptied` event is
+    recorded.
   - Both answer only once the removal is done, not `202`: the client's next list must not show
     the item, and an accepted-but-pending purge would need a status route. Once the
     compare-and-set is committed the purge no longer follows the request's context, as a save
@@ -99,10 +116,15 @@ Supersedes, and nothing else in them:
   - The MVP's vault (no trash records, before the first upgrade) answers `404` to both.
 - **Audit events** (the audit package's sink; never a path or a name, rule 15). The item is
   named by its trash ID: a stamp folder's op ID as it is (a time, with its `-N`); an
-  old-layout op ID, `<stamp>-<name>`, which holds the item's name, by its stamp and `-*`.
-  - `trash.purged`: `trash_id`, `kind` (`file` or `folder`), `trigger` (`request`, `empty`,
-    `schedule`, `resume` or `recovery`), `entry_was_there`;
-  - `trash.emptied`: `purged`, `busy`;
+  old-layout op ID, `<stamp>-<name>`, which holds the item's name, by its stamp and `-*`; and
+  any op ID with a suffix of a record with no original path (whose `-N` may be a v0.1 item's
+  name) the same way.
+  - `trash.purged`, at least once per item removed: recorded after the removal and before the
+    record's deletion, so a crash between them repeats it (trigger `resume` or `recovery`) and
+    never loses it: `trash_id`, `kind` (`file` or `folder`), `trigger` (`request`, `empty`,
+    `schedule`, `resume` or `recovery`), `entry_was_there`, `entry_left` (a folder left by the
+    rule above);
+  - `trash.emptied`: `purged`, `busy`, only when emptying the trash finished;
   - `trash.record_dropped` (ADR-0033's "`trashed` / absent" row): `trash_id`, `kind`, `why`.
 
 ### Recovery table
@@ -114,10 +136,12 @@ filesystem model of `faultfs`):
 |---|---|---|
 | Before the compare-and-set commits | `trashed`, entry whole | None; the job purges it when due |
 | After the compare-and-set, before or during the removal | `purging`, entry whole or partly removed (a power loss may bring back what wasn't synced) | Resume the removal, then delete the record |
-| After the removal and its syncs, before the record's deletion | `purging`, no entry, maybe an empty stamp folder | Remove the empty stamp folder, delete the record |
-| After the record's deletion | No record, no entry, no stamp folder (all synced first) | None |
+| After the removal and its syncs, before the record's deletion (the audit event recorded or not) | `purging`, no entry, maybe an empty stamp folder | Remove the empty stamp folder, record the audit event (again), delete the record |
+| After the record's deletion | No record, no entry, no stamp folder (all synced first), the audit event recorded | None |
 | The cleanup, at any point | An empty stamp folder no record names, or none | None; the next round removes it |
-| The expiry, at any point | Some old copies removed, some not | None; the next round removes the rest |
+| The expiry, between entries | Some old copies removed, some not | None; the next round removes the rest |
+| The expiry, inside one entry's removal | That entry partly removed, its folder's time now the crash's | None; what is left of it goes 7 days after the crash (removing children changes a folder's time; the copies were already past their 7 days) |
+| `intents resolve`, after the copies' time is set, before the intent ends | A flagged intent whose copies are newer | None; resolve again |
 
 ## Consequences
 - Positive:

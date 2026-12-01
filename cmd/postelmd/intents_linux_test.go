@@ -114,7 +114,7 @@ func TestResolvedMessages(t *testing.T) {
 		{intents.Resolution{Kind: sqlstore.IntentRestore, Applied: true}, "is at its destination"},
 		{intents.Resolution{Kind: sqlstore.IntentRestore}, "the restore didn't happen"},
 		{intents.Resolution{Kind: sqlstore.IntentRestore, Nowhere: true}, "its trash record is removed"},
-		{intents.Resolution{Kind: sqlstore.IntentRestore, Copies: "/state/recovery/x"}, "copies stay in /state/recovery/x"},
+		{intents.Resolution{Kind: sqlstore.IntentRestore, Copies: "/state/recovery/x"}, "copies stay in /state/recovery/x for 7 days from now"},
 	} {
 		if got := resolvedMessage(c.res, intentA); !strings.Contains(got, c.want) || !strings.Contains(got, intentA) {
 			t.Errorf("resolvedMessage(%+v) = %q; want it to say %q", c.res, got, c.want)

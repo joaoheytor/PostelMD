@@ -187,10 +187,12 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
 - The trash can be emptied through the API (data format 2, ADR-0049, the backend of #200):
   `DELETE /api/v1/trash/{id}` removes one item for good (`204` once it is gone, `410` if it
   isn't in the trash, `409` `trash-busy` while it is being deleted, restored or purged), and
-  `DELETE /api/v1/trash` removes every item (`200` with how many went, and how many a restore
-  took first). Each item removed is an audit event (`trash.purged`, and `trash.emptied` for
-  the whole), named by its trash ID, never by a path or a name. The web app's "Delete forever"
-  and "Empty trash" come later.
+  `DELETE /api/v1/trash` removes every item (`200` with how many this call removed, and how
+  many were busy: taken first by a restore, which keeps them, or by the purge job, which
+  removes them all the same). Each item removed has at least one audit event
+  (`trash.purged`), and emptying the whole trash adds `trash.emptied` when it finishes, all
+  named by trash ID, never by a path or a name. The web app's "Delete forever" and "Empty
+  trash" come later.
 
 ### Changed
 - Deleted items now leave the trash on their own (data format 2, ADR-0033, ADR-0049): an
@@ -200,7 +202,10 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   record is marked before the first file goes, and after a crash or power loss the next start,
   or the job's next round, finishes it; an item is never left in the trash without its record.
   The same job removes empty trash folders a crash left, and copies in
-  `.postelmd/recovery/` older than 7 days, except those of an intent still flagged.
+  `.postelmd/recovery/` older than 7 days, except those of an intent still flagged;
+  `postelmd intents resolve` now keeps an intent's copies 7 days from the resolve. A folder
+  in the trash that may hold other files besides the item is never removed whole: it is left,
+  with a warning, for you to remove by hand.
 - `/healthz` and `/readyz` answer `200` instead of `204`. The server answers `/healthz` as
   soon as it holds the data directory, and `/readyz` and
   every other page with 503 and `Retry-After` until it has finished starting.

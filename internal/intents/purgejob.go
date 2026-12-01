@@ -64,8 +64,8 @@ func (p *Purger) dropGone(ctx context.Context, r sqlstore.TrashRecord) error {
 		return err
 	}
 	p.log.Warn("a trash item's entry was removed outside PostelMD: its record is deleted, and its file IDs stay ended "+
-		"(ADR-0033)", "trash_id", vault.TrashLogID(r.OpID))
-	p.audit.Record(ctx, "trash.record_dropped", slog.String("trash_id", vault.TrashLogID(r.OpID)), slog.String("kind", r.Kind),
+		"(ADR-0033)", "trash_id", logID(r))
+	p.audit.Record(ctx, "trash.record_dropped", slog.String("trash_id", logID(r)), slog.String("kind", r.Kind),
 		slog.String("why", "the entry was removed outside PostelMD"))
 	return nil
 }
@@ -81,7 +81,7 @@ func (p *Purger) count(ctx context.Context, t *PurgeTotals, n *int, r sqlstore.T
 	default:
 		t.Failed++
 		p.log.Error("couldn't purge a trash item; a record already purging stays so, unlisted, and the purge's next round "+
-			"tries again (ADR-0049)", "trash_id", vault.TrashLogID(r.OpID), errattr.Pathless(err))
+			"tries again (ADR-0049)", "trash_id", logID(r), errattr.Pathless(err))
 	}
 }
 

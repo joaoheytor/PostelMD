@@ -27,7 +27,8 @@ func TestPurgeRemovesAnItemForGood(t *testing.T) {
 			must(t, e.purger().PurgeTrashed(ctx, stampA))
 			e.checkPurged(t, c, before)
 			ev := e.audits(t, "trash.purged")
-			if len(ev) != 1 || ev[0]["trash_id"] != stampA || ev[0]["kind"] != c.kind() || ev[0]["trigger"] != "request" {
+			if len(ev) != 1 || ev[0]["trash_id"] != stampA || ev[0]["kind"] != c.kind() || ev[0]["trigger"] != "request" ||
+				ev[0]["entry_was_there"] != true {
 				t.Fatalf("audit events %v; want one trash.purged for %s", ev, stampA)
 			}
 			e.checkNoNames(t)
@@ -139,8 +140,14 @@ func TestEmptyTheTrash(t *testing.T) {
 	if e.exists(vault.TrashDir+"/"+oldEntry) || e.exists(vault.TrashDir+"/"+stampB) || !e.exists(keep.entry()) {
 		t.Fatal("the trash doesn't hold just the restoring item")
 	}
-	if ev, all := e.audits(t, "trash.purged"), e.audits(t, "trash.emptied"); len(ev) != 2 || len(all) != 1 || all[0]["purged"] != 2.0 {
+	ev, all := e.audits(t, "trash.purged"), e.audits(t, "trash.emptied")
+	if len(ev) != 2 || len(all) != 1 || all[0]["purged"] != 2.0 || all[0]["busy"] != 1.0 {
 		t.Fatalf("audit events %v, %v; want two items purged and the trash emptied", ev, all)
+	}
+	// Oldest delete first: the import (an hour before t0), keep.md (busy), then other.
+	if ev[0]["trash_id"] != "20200102T000000.000000000Z-*" || ev[1]["trash_id"] != stampB ||
+		ev[0]["trigger"] != "empty" || ev[1]["trigger"] != "empty" {
+		t.Fatalf("audit events %v; want the import's then other's, by emptying", ev)
 	}
 	e.checkNoNames(t, "other")
 }

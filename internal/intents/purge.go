@@ -72,9 +72,11 @@ func (p *Purger) PurgeTrashed(ctx context.Context, id string) error {
 }
 
 // EmptyTrash purges every trashed record, oldest delete first, and returns how many it purged
-// and how many it left because a restore or another purge took them first. A record being
-// deleted, restored or purged when it starts isn't trashed, so it isn't counted. The first
-// failure stops it: what it purged before is gone.
+// and how many were busy: taken by a restore or by another purge (the job's, which removes it
+// all the same) between its read and its compare-and-set. A record being deleted, restored or
+// purged when it starts isn't trashed, so it isn't counted. The first failure stops it: what
+// it purged before is gone. ctx is checked before each record's compare-and-set, and a purge
+// once begun no longer follows it.
 func (p *Purger) EmptyTrash(ctx context.Context) (purged, busy int, err error) {
 	if p.v.ReadOnly() {
 		return 0, 0, vault.ErrReadOnly
@@ -83,12 +85,14 @@ func (p *Purger) EmptyTrash(ctx context.Context) (purged, busy int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	ctx = context.WithoutCancel(ctx)
 	for _, r := range recs {
 		if r.State != "trashed" {
 			continue
 		}
-		err := p.purge(ctx, r, "empty")
+		if err := ctx.Err(); err != nil {
+			return purged, busy, err
+		}
+		err := p.purge(context.WithoutCancel(ctx), r, "empty")
 		switch {
 		case errors.Is(err, vault.ErrTrashBusy):
 			busy++
@@ -98,7 +102,7 @@ func (p *Purger) EmptyTrash(ctx context.Context) (purged, busy int, err error) {
 			purged++
 		}
 	}
-	p.audit.Record(ctx, "trash.emptied", slog.Int("purged", purged), slog.Int("busy", busy))
+	p.audit.Record(context.WithoutCancel(ctx), "trash.emptied", slog.Int("purged", purged), slog.Int("busy", busy))
 	return purged, busy, nil
 }
 
@@ -106,10 +110,12 @@ func (p *Purger) EmptyTrash(ctx context.Context) (purged, busy int, err error) {
 // compare-and-set trashed → purging, committed before the first removal; the removal of the
 // entry the record names, by its exact path (RecordedEntry: a stamp folder's entry, or the old
 // layout's only for an imported record), bottom-up, then its stamp folder if empty, all synced;
-// then the record deleted. The tombstones stay. A record another purge of this process is
-// working on, or that a restore or purge took first (the compare-and-set fails), is
-// vault.ErrTrashBusy, and nothing changes. A failure after the compare-and-set leaves the
-// record purging: the job's next round, or the next start, resumes it.
+// then the audit event, then the record deleted: a crash between the two repeats the event
+// (trigger resume or recovery), never loses it. The tombstones stay. A record another purge of
+// this process is working on, or that a restore or purge took first (the compare-and-set
+// fails), is vault.ErrTrashBusy, and nothing changes. A failure after the compare-and-set
+// leaves the record purging: the job's next round, or the next start, resumes it. A record
+// already gone when it is to be deleted is the purge done.
 func (p *Purger) purge(ctx context.Context, r sqlstore.TrashRecord, trigger string) error {
 	if !p.claim(r.OpID) {
 		return vault.ErrTrashBusy
@@ -127,20 +133,30 @@ func (p *Purger) purge(ctx context.Context, r sqlstore.TrashRecord, trigger stri
 	default:
 		return vault.ErrTrashBusy
 	}
-	entry, _, err := p.v.RecordedEntry(r.OpID, r.Name, r.OriginalPath == nil)
+	entry, left, err := p.v.PurgedEntry(r.OpID, r.Name, r.OriginalPath == nil)
 	if err != nil {
 		return err
+	}
+	if left {
+		p.log.Warn("a trash item's entry is a folder named like a stamp folder: the purge leaves it in the trash, unlisted; "+
+			"look inside and remove it by hand (ADR-0049)", "trash_id", logID(r))
 	}
 	if err := p.v.PurgeEntry(ctx, r.OpID, entry); err != nil {
 		return err
 	}
-	if err := p.db.DropTrashRecord(ctx, r.OpID, "purging"); err != nil {
-		return err
+	p.audit.Record(ctx, "trash.purged", slog.String("trash_id", logID(r)), slog.String("kind", r.Kind),
+		slog.String("trigger", trigger), slog.Bool("entry_was_there", entry != ""), slog.Bool("entry_left", left))
+	err = p.db.DropTrashRecord(ctx, r.OpID, "purging")
+	if errors.Is(err, sqlstore.ErrTrashState) {
+		if _, gone := p.record(ctx, r.OpID); errors.Is(gone, vault.ErrNotInTrash) {
+			return nil // its record went meanwhile: the item and its record are gone
+		}
 	}
-	p.audit.Record(ctx, "trash.purged", slog.String("trash_id", vault.TrashLogID(r.OpID)), slog.String("kind", r.Kind),
-		slog.String("trigger", trigger), slog.Bool("entry_was_there", entry != ""))
-	return nil
+	return err
 }
+
+// logID is what logs and audit events name record r by (vault.TrashLogID).
+func logID(r sqlstore.TrashRecord) string { return vault.TrashLogID(r.OpID, r.OriginalPath == nil) }
 
 // claim marks opID as one this process is purging; false if it already is.
 func (p *Purger) claim(opID string) bool {

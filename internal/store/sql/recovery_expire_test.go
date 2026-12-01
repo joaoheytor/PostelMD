@@ -54,6 +54,24 @@ func TestExpireRecoveryCopies(t *testing.T) {
 	}
 }
 
+// TestExpireNeverFollowsARecoverySymlink: a recovery/ that is a symlink is never followed, so
+// an old folder in its target stays; TouchIntentCopies leaves a copies' symlink alone.
+func TestExpireNeverFollowsARecoverySymlink(t *testing.T) {
+	state, target := t.TempDir(), t.TempDir()
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	op := "0123456789abcdef0123456789abcdef"
+	must(t, os.Mkdir(filepath.Join(target, op), 0o700))
+	must(t, os.Chtimes(filepath.Join(target, op), old, old))
+	must(t, os.Symlink(target, filepath.Join(state, "recovery")))
+	if n, err := ExpireRecoveryCopies(state, time.Now(), func(string) bool { return false }); n != 0 || err != nil {
+		t.Fatalf("a symlinked recovery folder: %d, %v", n, err)
+	}
+	must(t, TouchIntentCopies(state, op, time.Now()))
+	if fi, err := os.Stat(filepath.Join(target, op)); err != nil || !fi.ModTime().Equal(old) {
+		t.Fatalf("the symlink's target: %v, %v; want it as it was", fi, err)
+	}
+}
+
 func names(t *testing.T, dir string) map[string]bool {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

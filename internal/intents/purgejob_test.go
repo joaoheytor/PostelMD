@@ -97,6 +97,7 @@ func TestTheJobRunsNowThenHourlyAndStops(t *testing.T) {
 			}
 		}
 		stop := p.Start(ctx)
+		t.Cleanup(stop) // a second call is a no-op: cancel and Wait are idempotent
 		want := 1
 		if every < time.Hour {
 			want = 3
@@ -122,11 +123,19 @@ func TestTheJobRunsNowThenHourlyAndStops(t *testing.T) {
 // timing assertion (CLAUDE.md, Testing conventions).
 const hangGuard = time.Minute
 
-// failingRemove is a vault hook that fails the first removal, as an EIO or EACCES would.
-type failingRemove struct{ failed bool }
+// failingRemove is a vault hook that fails a removal in the trash, the first after skip, as an
+// EIO or EACCES would.
+type failingRemove struct {
+	failed bool
+	skip   int
+}
 
 func (f *failingRemove) Before(op fs.Op) error {
 	if op.Kind == fs.OpRemove && strings.HasPrefix(op.Path, vault.TrashDir+"/") && !f.failed {
+		if f.skip > 0 {
+			f.skip--
+			return nil
+		}
 		f.failed = true
 		return errors.New("injected I/O error")
 	}
@@ -158,8 +167,8 @@ func TestTheJobResumesAFailedPurge(t *testing.T) {
 	}
 	tot, err = p.Round(ctx)
 	must(t, err)
-	if tot.Resumed != 1 {
-		t.Fatalf("round %+v; want the purge resumed", tot)
+	if ev := e.audits(t, "trash.purged"); tot.Resumed != 1 || len(ev) != 1 || ev[0]["trigger"] != "resume" {
+		t.Fatalf("round %+v, audit events %v; want the purge resumed", tot, ev)
 	}
 	e.checkPurged(t, c, before)
 	e.checkNoNames(t)
@@ -178,6 +187,28 @@ func TestTheJobSkipsAReadOnlyVault(t *testing.T) {
 	}
 	if err := p.PurgeTrashed(ctx, stampA); !errors.Is(err, vault.ErrReadOnly) {
 		t.Fatalf("purge on a read-only vault = %v", err)
+	}
+	if n, b, err := p.EmptyTrash(ctx); !errors.Is(err, vault.ErrReadOnly) || n != 0 || b != 0 {
+		t.Fatalf("emptying a read-only vault's trash = %d, %d, %v", n, b, err)
+	}
+	e.checkInTrash(t, c)
+	// The job logs it once, however many rounds see it.
+	rounds := make(chan struct{}, 8)
+	p.every = time.Millisecond
+	p.afterRound = func() {
+		select {
+		case rounds <- struct{}{}:
+		default:
+		}
+	}
+	stop := p.Start(ctx)
+	t.Cleanup(stop)
+	for range 3 {
+		<-rounds
+	}
+	stop()
+	if n := strings.Count(e.logs.String(), "the trash purge doesn't run"); n != 1 {
+		t.Fatalf("the read-only warning logged %d times, want once", n)
 	}
 	e.checkInTrash(t, c)
 }
