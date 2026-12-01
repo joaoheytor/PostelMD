@@ -384,6 +384,9 @@ Before 1.0, breaking changes bump the minor version (see [GOVERNANCE.md](GOVERNA
   successful 200.
 - `postelmd reset-password` now writes a `password.reset` audit record. Two vault warnings
   no longer log an error's text, which could quote a path.
+- Restoring an item from the trash while it is being moved into or out of the trash (by the
+  purge, or an unfinished restore or delete) now says so, instead of saying that the name is
+  taken and asking for another one (#212).
 
 ### Security
 - At startup the server now removes every git transport except `https`, which goes through

@@ -57,6 +57,9 @@ export class Trash {
       this.state.update((s) => ({ ...s, error: `Couldn't restore ${item.name}: ${problem}` }));
       return undefined;
     }
+    // Clear the last error first, so the same message after a retry is a new alert that a
+    // screen reader announces again.
+    this.state.update((s) => ({ ...s, error: undefined }));
     let path: string;
     try {
       path = await this.deps.restore(item.id, to.folder, to.name);
@@ -75,6 +78,11 @@ export class Trash {
 }
 
 function restoreError(err: unknown, to: { folder: string; name: string }): string {
+  if (err instanceof ApiError && err.status === 409 && err.code === "trash-busy") {
+    // The purge, or an unfinished restore or delete, holds the item (ADR-0048): another name
+    // wouldn't help, and the list was just read again, so it shows whether the item is there.
+    return "it's being moved into or out of the trash right now. If it's still listed in a moment, try again.";
+  }
   if (err instanceof ApiError && err.status === 409) {
     return `${to.folder === "" ? "the vault" : to.folder} already has something named ${to.name}. Type another name.`;
   }

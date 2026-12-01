@@ -211,3 +211,35 @@ test("restoring onto a name in use says so, and another name restores it", async
   expect(readFileSync(vault("clash.md"), "utf8")).toBe("# Second\n");
   await expect(page.getByRole("button", { name: "clash-first.md", exact: true })).toBeVisible();
 });
+
+// An item busy elsewhere (ADR-0048) is a 409 too, told from a name clash by its code. The real
+// state lasts only while another restore or the purge holds the item, so the server's answer
+// is replayed here, as internal/http/trash.go writes it.
+test("restoring an item that something else is moving says so, not that the name is taken", async ({ page }) => {
+  writeFileSync(vault("busy.md"), "# Busy\n");
+  await login(page);
+  await deleteNote(page, "busy.md");
+  await page.route("**/api/v1/trash/*/restore", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "trash-busy", error: "that item is still being moved to the trash, or out of it; it can't be restored now" }),
+    }),
+  );
+
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Trash" });
+  await dialog.getByRole("button", { name: "Restore busy.md" }).click();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Couldn't restore busy.md: it's being moved into or out of the trash right now. If it's still listed in a moment, try again.",
+  );
+  expect(existsSync(vault("busy.md"))).toBe(false);
+  await expect(dialog.getByLabel("Restore busy.md to")).toBeFocused();
+
+  // Once nothing else holds it, it restores.
+  await page.unroute("**/api/v1/trash/*/restore");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(onDisk("busy.md")).toBe("# Busy\n");
+});
