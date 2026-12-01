@@ -9,7 +9,10 @@
   [ADR-0047](0047-resolving-a-flagged-delete.md); for a restore, the first clause of its
   **Flag** bullet, the last sentence of its **Roll forward** bullet, and "entry E =
   `<op-id>/<name>` in the trash" in its **Restore** table's heading, are superseded by
-  [ADR-0048](0048-resolving-a-flagged-restore.md)
+  [ADR-0048](0048-resolving-a-flagged-restore.md); the last two sentences of its **Purge**
+  bullet (emptying the trash by hand not in this slice), and, in its **Interference** bullet,
+  the sentence on how long copies in `recovery/` are kept, are superseded by
+  [ADR-0049](0049-purging-the-trash.md)
 - **Date:** 2026-11-12; the slice's open points settled 2026-11-18, before acceptance
 
 ## Context
@@ -337,4 +340,6 @@ adds the crash test for its rows, under the process-kill and power-loss models.
 - **2026-12-01, resolving a flagged restore, what a flagged restore copies, its roll
   forward's flag, and which trash entry a restore takes.** See
   [ADR-0048](0048-resolving-a-flagged-restore.md).
+- **2026-12-01, the purge: what a failed purge leaves, emptying the trash through the API, and
+  which recovery copies expire.** See [ADR-0049](0049-purging-the-trash.md).
 

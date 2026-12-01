@@ -69,9 +69,10 @@ cat "$data/.postelmd/format"
 
 The record has the vault UUID, `files` (notes given an ID), `trash` (trash items imported),
 `resumed` (it finished an interrupted upgrade) and `duration_ms`. The deleted notes already
-in the trash keep their place there. Once PostelMD empties the trash by itself (a later
-release, ADR-0033), each of them gets 7 days counted from the upgrade, not from when you
-deleted it; until then nothing in the trash is removed automatically.
+in the trash keep their place there. From format 2 PostelMD empties the trash by itself
+(ADR-0033, ADR-0049): each of them gets 7 days counted from the upgrade, not from when you
+deleted it, and goes within the hour after that (the trash list's `removesAt`). Copy out
+anything you want to keep before then.
 
 ## If the start refuses
 

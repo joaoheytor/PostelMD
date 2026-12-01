@@ -35,6 +35,8 @@ func TestTrashAPI(t *testing.T) {
 	for _, c := range []call{
 		{method: "GET", path: "/api/v1/trash"},
 		{method: "POST", path: "/api/v1/trash/x/restore", header: jsonHeader, body: `{}`},
+		{method: "DELETE", path: "/api/v1/trash/x"},
+		{method: "DELETE", path: "/api/v1/trash"},
 	} {
 		if resp, _ := do(t, srv, c); resp.StatusCode != 401 {
 			t.Fatalf("%s %s without a session: %d, want 401", c.method, c.path, resp.StatusCode)

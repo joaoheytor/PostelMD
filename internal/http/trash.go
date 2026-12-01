@@ -21,12 +21,16 @@ const maxTrash = 1_000
 // TrashAPI serves:
 //
 //	GET  /api/v1/trash               the newest items, {items: [{id, name, kind, deletedAt,
-//	                                 size}], truncated}
+//	                                 size, removesAt}], truncated}; the purge removes each
+//	                                 within the hour after its removesAt
 //	POST /api/v1/trash/{id}/restore  {folder, name}: move the item back; never replaces
 //	                                 anything (409). The id is a trash entry's name;
 //	                                 410 when no such item is in the trash; 409
 //	                                 {code: "trash-busy"} while it is being moved into
 //	                                 or out of the trash.
+//	DELETE /api/v1/trash/{id}        remove the item for good (ADR-0049): 204 once it is
+//	                                 gone; 410 and 409 trash-busy as for a restore.
+//	DELETE /api/v1/trash             remove every item for good: {purged, busy}.
 type TrashAPI struct {
 	trash Trash
 	notes *NotesAPI // for its error mapping
@@ -36,6 +40,8 @@ type TrashAPI struct {
 func (a *TrashAPI) register(mux *stdhttp.ServeMux) {
 	mux.HandleFunc("GET /api/v1/trash", a.list)
 	mux.HandleFunc("POST /api/v1/trash/{id}/restore", a.restore)
+	mux.HandleFunc("DELETE /api/v1/trash/{id}", a.purge)
+	mux.HandleFunc("DELETE /api/v1/trash", a.empty)
 }
 
 func (a *TrashAPI) list(w stdhttp.ResponseWriter, r *stdhttp.Request) {

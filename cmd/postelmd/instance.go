@@ -23,6 +23,8 @@ type instance struct {
 	ids     pmhttp.IDs
 	stopIDs func()
 	api     pmhttp.Vault // the vault the API serves: its saves under intents once IDs are assigned
+	// stopPurge stops the trash purge's job, which serve starts once ready (ADR-0033).
+	stopPurge func()
 }
 
 // buildFormat is the data format this build writes (ADR-0025, ADR-0042). The release gate
@@ -95,7 +97,7 @@ func openInstance(ctx context.Context, paths layout.Paths, boot string, log *slo
 		in.close(log, true)
 		return nil, err
 	}
-	in.api = apiVault(db, in.vault, in.ids)
+	in.api = apiVault(db, in.vault, in.ids, paths.State, log)
 	return in, nil
 }
 
@@ -111,10 +113,13 @@ func goReadOnly(v *vault.Vault, log *slog.Logger) func() {
 	}
 }
 
-// close stops the scan's background work, then closes what is open. With checkpoint false
+// close stops the purge's job and the scan's background work, then closes what is open. With checkpoint false
 // (a split brain: another process may be writing the same database), the database is left
 // as it is, unclosed: closing the last connection would checkpoint the WAL into it.
 func (in *instance) close(log *slog.Logger, checkpoint bool) {
+	if in.stopPurge != nil {
+		in.stopPurge()
+	}
 	if in.stopIDs != nil {
 		in.stopIDs()
 	}

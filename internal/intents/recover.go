@@ -188,8 +188,11 @@ func (r Recovery) openTemp(opID string) func() (io.ReadCloser, error) {
 }
 
 // Remaining reports whether a temp's name is an intent's op ID: after recovery, the
-// flagged intents' temps, which the sweep spares (ADR-0033).
-func Remaining(ctx context.Context, db Store) (func(name string) bool, error) {
+// flagged intents' temps, which the sweep spares (ADR-0033), and their recovery/ copies, which
+// the purge's expiry spares (ADR-0049).
+func Remaining(ctx context.Context, db interface {
+	Intents(ctx context.Context) ([]sqlstore.Intent, error)
+}) (func(name string) bool, error) {
 	in, err := db.Intents(ctx)
 	if err != nil {
 		return nil, err

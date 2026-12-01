@@ -10,11 +10,22 @@ import (
 
 // Saving is the vault the API serves once its file IDs are assigned: saves, restores from
 // history, creates, moves, deletes and restores from the trash go through the Saver, under
-// intents (ADR-0033, ADR-0048), and the trash list reads the trash records; everything else
-// is the vault's.
+// intents (ADR-0033, ADR-0048), the trash list reads the trash records, and purges by hand go
+// through the Purger (ADR-0049); everything else is the vault's.
 type Saving struct {
 	*vault.Vault
-	Saver *Saver
+	Saver  *Saver
+	Purger *Purger
+}
+
+// PurgeTrashed is Purger.PurgeTrashed.
+func (s Saving) PurgeTrashed(ctx context.Context, id string) error {
+	return s.Purger.PurgeTrashed(ctx, id)
+}
+
+// EmptyTrash is Purger.EmptyTrash.
+func (s Saving) EmptyTrash(ctx context.Context) (purged, busy int, err error) {
+	return s.Purger.EmptyTrash(ctx)
 }
 
 // Save is Saver.Save.
