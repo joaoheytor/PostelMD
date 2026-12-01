@@ -870,8 +870,9 @@ then `set -- intents resolve <op-id>`):
    first. If the item is both at its path and in the trash (one
    file under two names), resolve refuses ("both at its path and in the trash"): remove the
    name you don't want (`rm` of either path; it is the same file), then resolve again
-   (ADR-0047). If the database was edited so that the trash record is in another state, or
-   gone while the item is in the trash, resolve refuses with "the trash item is being purged
+   (ADR-0047). If the database was edited so that the trash record is gone while the item is
+   in the trash, resolve writes the record back from the intent and the item is listed again.
+   If the record is in another state, resolve refuses with "the trash item is being purged
    or restored, or is gone": `db rebuild` is the way out
    ([Database lost](#database-lost-or-the-vault-marker-doesnt-match)). A flagged create found another program's file where it created the note:
    `temp` is PostelMD's new note, `target` the file there. A flagged move found the note or

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path"
 	"time"
 )
 
@@ -24,15 +25,17 @@ import (
 //
 // Either way the intent's row goes, in the same transaction. Nothing on disk changes. A bad op
 // ID or payload is ErrBadIntent, another kind ErrResolveKind, an open intent ErrIntentOpen, a
-// record another operation holds (or none, applied) ErrTrashState, no intent ErrNoIntent; none
-// changes anything.
+// record another operation holds ErrTrashState, no intent ErrNoIntent; none changes anything.
+// An applied delete whose record is gone gets it back from the intent (recreateRecord).
 func (db *DB) ResolveDelete(ctx context.Context, opID string, applied bool, now time.Time) error {
 	if !ValidOpID(IntentDelete, opID) {
 		return fmt.Errorf("%w: no intent has an op ID like that", ErrBadIntent)
 	}
 	return db.intentTx(ctx, "resolve", func(tx *sql.Tx) error {
 		var kind, state, payload string
-		err := tx.QueryRowContext(ctx, "SELECT kind, state, payload FROM intents WHERE op_id = ?", opID).Scan(&kind, &state, &payload)
+		var atMS int64
+		err := tx.QueryRowContext(ctx, "SELECT kind, state, payload, at_ms FROM intents WHERE op_id = ?", opID).
+			Scan(&kind, &state, &payload, &atMS)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("%w (no intent has that op ID)", ErrNoIntent)
@@ -47,7 +50,7 @@ func (db *DB) ResolveDelete(ctx context.Context, opID string, applied bool, now 
 		if err := (Intent{OpID: opID, Kind: kind, payload: []byte(payload)}).Decode(&p); err != nil {
 			return err
 		}
-		if err := endFlaggedDelete(ctx, tx, opID, p, applied, now); err != nil {
+		if err := endFlaggedDelete(ctx, tx, opID, p, atMS, applied, now); err != nil {
 			return err
 		}
 		return staleAs(one(ctx, tx, "resolve an intent", "DELETE FROM intents WHERE op_id = ? AND state = 'flagged'", opID), ErrNoIntent)
@@ -57,16 +60,20 @@ func (db *DB) ResolveDelete(ctx context.Context, opID string, applied bool, now 
 // endFlaggedDelete is ResolveDelete's change to the record, the rows and the holds.
 // The record is taken as it is found (a delete flagged for ErrTrashState found it changed by a
 // writer ignoring the instance lock): moving or trashed is the delete's; none is fine for a
-// delete not applied; any other state (purging, restoring) is another operation's, and none
-// for an applied delete would list nothing for its entry: ErrTrashState, nothing changed.
-func endFlaggedDelete(ctx context.Context, tx *sql.Tx, opID string, p DeleteIntent, applied bool, now time.Time) error {
+// delete not applied, and for an applied one it is recreated from the intent, as BeginDelete
+// wrote it (the item's name, path and kind, deleted at the intent's time atMS), so its entry
+// isn't orphaned; any other state (purging, restoring) is another operation's:
+// ErrTrashState, nothing changed.
+func endFlaggedDelete(ctx context.Context, tx *sql.Tx, opID string, p DeleteIntent, atMS int64, applied bool, now time.Time) error {
 	var state string
 	err := tx.QueryRowContext(ctx, "SELECT state FROM trash_records WHERE op_id = ?", opID).Scan(&state)
 	switch {
 	case errors.Is(err, sql.ErrNoRows) && !applied:
 		return nil
 	case errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("%w: the applied delete has no trash record (see the runbook, Flagged intents)", ErrTrashState)
+		if err := recreateRecord(ctx, tx, opID, p, atMS); err != nil {
+			return err
+		}
 	case err != nil:
 		return fmt.Errorf("sql: read a trash record: %w", err)
 	case state != "moving" && state != "trashed":
@@ -86,4 +93,21 @@ func endFlaggedDelete(ctx context.Context, tx *sql.Tx, opID string, p DeleteInte
 	}
 	return one(ctx, tx, "trash a resolved delete's record", "UPDATE trash_records SET state = 'trashed', clock_ms = ? "+
 		"WHERE op_id = ?", now.UnixMilli(), opID)
+}
+
+// recreateRecord writes back the moving record BeginDelete wrote for the delete p, which only
+// a writer ignoring the instance lock can have removed; everything in it is in the intent.
+// The caller then trashes it, restarting its clock.
+func recreateRecord(ctx context.Context, tx *sql.Tx, opID string, p DeleteIntent, atMS int64) error {
+	kind := "file"
+	if p.Folder {
+		kind = "folder"
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO trash_records (op_id, name, original_path, kind, state,
+		deleted_at_ms, clock_ms) VALUES (?, ?, ?, ?, 'moving', ?, ?)`,
+		opID, []byte(path.Base(string(p.Path))), []byte(p.Path), kind, atMS, atMS)
+	if err != nil {
+		return fmt.Errorf("sql: recreate a trash record: %w", err)
+	}
+	return nil
 }

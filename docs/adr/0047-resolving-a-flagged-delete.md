@@ -91,9 +91,11 @@ Supersedes, and nothing else in them:
   flagged. It takes the record as it finds it, so a delete flagged because a writer ignoring
   the instance lock changed the record still ends: `moving` or `trashed` is the delete's
   (applied: `trashed`, clock restarted; not applied: removed); none is fine for a delete not
-  applied; any other state (`purging`, `restoring`) is another operation's, and none for an
-  applied delete would leave its entry unlisted: both are `ErrTrashState`, changing nothing,
-  and `db rebuild` stays the way out. Which ending applies is the caller's judgment of the disk,
+  applied; none for an applied delete is recreated from the intent, as `BeginDelete` wrote it
+  (the item's name, path and kind, deleted at the intent's time; nothing is guessed), then
+  trashed with its clock restarted, so its entry isn't left unlisted; any other state
+  (`purging`, `restoring`) is another operation's: `ErrTrashState`, changing nothing, and
+  `db rebuild` stays the way out. Which ending applies is the caller's judgment of the disk,
   made under the instance lock and the vault mutex with the server stopped; the store can't
   re-verify it. The store's `Resolve` still refuses a delete (ADR-0044), so no caller ends one
   without that judgment.

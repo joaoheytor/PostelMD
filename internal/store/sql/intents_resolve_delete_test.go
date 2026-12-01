@@ -87,9 +87,10 @@ func TestResolveADeleteNotInTheTrash(t *testing.T) {
 // TestResolveADeleteTakesTheRecordAsItIs: a delete flagged because its record wasn't moving
 // (ErrTrashState on the roll forward: a writer ignoring the instance lock) still ends
 // (ADR-0047). Applied, a trashed record is trashed again with its clock restarted; not
-// applied, a trashed record is removed, and a record already gone is fine. A record another
-// operation holds (purging, restoring), or none for an applied delete, is ErrTrashState,
-// changing nothing.
+// applied, a trashed record is removed, and a record already gone is fine. Applied with no
+// record, the record is recreated from the intent (name, path, kind, the intent's time), as
+// BeginDelete wrote it. A record another operation holds (purging, restoring) is
+// ErrTrashState, changing nothing.
 func TestResolveADeleteTakesTheRecordAsItIs(t *testing.T) {
 	later := t0.Add(time.Hour)
 	for _, c := range []struct {
@@ -100,7 +101,7 @@ func TestResolveADeleteTakesTheRecordAsItIs(t *testing.T) {
 		{"trashed", true, "trashed"},
 		{"trashed", false, ""},
 		{"", false, ""},
-		{"", true, "refused"},
+		{"", true, "trashed"},
 		{"purging", true, "refused"},
 		{"purging", false, "refused"},
 		{"restoring", false, "refused"},
@@ -133,6 +134,11 @@ func TestResolveADeleteTakesTheRecordAsItIs(t *testing.T) {
 			for _, r := range recs {
 				if r.OpID == stamp && !r.Clock.Equal(later) {
 					t.Fatalf("record %+v; want its clock restarted at %v", r, later)
+				}
+				// A record recreated from the intent (none was found) is the one BeginDelete wrote.
+				if r.OpID == stamp && (r.Name != folderItem.Name || r.OriginalPath == nil || *r.OriginalPath != folderItem.OriginalPath ||
+					r.Kind != folderItem.Kind || !r.DeletedAt.Equal(t0)) {
+					t.Fatalf("record %+v; want %+v, deleted at the intent's time %v", r, folderItem, t0)
 				}
 			}
 		})
