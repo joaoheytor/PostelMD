@@ -203,8 +203,12 @@ func TestTheJobSkipsAReadOnlyVault(t *testing.T) {
 	}
 	stop := p.Start(ctx)
 	t.Cleanup(stop)
-	for range 3 {
-		<-rounds
+	for i := range 3 {
+		select {
+		case <-rounds:
+		case <-time.After(hangGuard):
+			t.Fatalf("round %d never ran", i+1)
+		}
 	}
 	stop()
 	if n := strings.Count(e.logs.String(), "the trash purge doesn't run"); n != 1 {

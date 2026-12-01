@@ -131,6 +131,11 @@ func intentCases() map[string]intentCase {
 			_, err := db.CompleteCreate(ctx, opA, FileStat{Size: 5, Inode: 50}, t0)
 			return err
 		}},
+		// A create dropped with another file at its destination vacates the row still there
+		// in the same transaction (ADR-0050).
+		"create-drop": {"create-drop", beginCreate, func(ctx context.Context, db *DB) error {
+			return db.DropCreate(ctx, opA, sum(9), FileStat{Size: 9, Inode: 90}, t0)
+		}},
 		"move-begin":      {"move-begin", nothing, move},
 		"move-complete":   {"move-complete", then(staleIn("archive"), move), func(ctx context.Context, db *DB) error { return db.CompleteMove(ctx, opA, nil, t0) }},
 		"delete-begin":    {"delete-begin", nothing, del},

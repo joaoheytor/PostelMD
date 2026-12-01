@@ -49,7 +49,7 @@ func (r Recovery) recoverSave(ctx context.Context, in sqlstore.Intent, p sqlstor
 	case is(T, p.NewSHA256):
 		return r.drop(ctx, in.OpID, t) // another writer put the same bytes there; the scan records it
 	case is(P, p.NewSHA256):
-		return r.dropKeeping(ctx, in, t) // the 412-type race, with the edit complete in the temp
+		return r.dropKeeping(in, t, r.ending(ctx, in.OpID)) // the 412-type race, with the edit complete in the temp
 	default:
 		return r.drop(ctx, in.OpID, t) // the 412-type race; the client still has its draft
 	}

@@ -74,6 +74,16 @@ in the trash keep their place there. From format 2 PostelMD empties the trash by
 deleted it, and goes within the hour after that (the trash list's `removesAt`). Copy out
 anything you want to keep before then.
 
+One kind of imported item can stay behind. 0.1 keeps each trash item in a folder named after
+the time it was deleted (`<stamp>`), with `-1`, `-2` and so on for further items deleted in
+the same second. An older layout put the item itself in the trash as `<stamp>-<name>`
+instead ([ADR-0022](../adr/0022-mvp-trash-layout.md)). A deleted **folder** whose name is such a number (a folder named `1`, at
+`<stamp>-1`) can't be told apart from a time folder with its suffix, which may hold files
+someone put there by hand. So when its time comes the purge doesn't remove it: it leaves it
+in `.postelmd-trash/`, no longer listed, and logs a warning with its trash ID
+([ADR-0049](../adr/0049-purging-the-trash.md), "A folder named like a stamp folder is never
+taken whole"). Look inside it, copy out anything you want, and remove it by hand.
+
 ## If the start refuses
 
 Each refusal changes nothing in the vault: it comes before the vault is opened. Find its
