@@ -28,8 +28,8 @@ var ErrNotRestored = errors.New("intents: the restored item isn't the one the re
 // ErrExists, no folder ErrNotFound) and is never one an unfinished intent holds (ErrBusy).
 //
 // Then the entry's (device, inode) and kind go in the intent, committed with the record's
-// compare-and-set trashed → restoring before the first side effect; the no-clobber rename;
-// the syncs (the destination's folder, then the entry's); and one transaction that gives every
+// compare-and-set trashed → restoring before the first side effect; the no-clobber rename,
+// after which the destination must hold the recorded item (ErrNotRestored otherwise); the syncs (the destination's folder, then the entry's); and one transaction that gives every
 // file now at the destination a new ID at generation 1 (the tombstones stay, ADR-0003),
 // resolves rows and holds there, drops the record and ends the intent. The emptied stamp
 // folder is then removed, best effort. A restore it refuses begins no intent; a rename that

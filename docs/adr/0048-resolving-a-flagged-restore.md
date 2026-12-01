@@ -75,7 +75,9 @@ Supersedes, and nothing else in them:
   `BeginRestore` commits with the record's `trashed` → `restoring` before the first side
   effect. A purge that moved the record to `purging` meanwhile (it takes no vault mutex) makes
   `BeginRestore` fail: `409 trash-busy`, nothing changed. Then the one `RENAME_NOREPLACE`
-  (`EEXIST`: `409`, the intent dropped), the `fsync` of the destination's folder, then of the
+  (`EEXIST`: `409`, the intent dropped); a destination that then isn't the recorded item (an
+  entry an outside writer swapped after the check) fails the restore and leaves the intent
+  open for recovery to flag; the `fsync` of the destination's folder, then of the
   stamp folder (tolerating its absence: recovery may run after the purge's cleanup removed
   it), the walk of the destination that hashes each file, and `CompleteRestore`: each file a
   new ID, the record dropped. The emptied stamp folder is then removed as ADR-0024 step 2 says
