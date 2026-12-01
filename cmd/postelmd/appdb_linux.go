@@ -56,8 +56,9 @@ func recoverIntents(ctx context.Context, db appDB, v *vault.Vault, state string,
 }
 
 // apiVault is the vault the API serves. Once the vault's file IDs are assigned (ids isn't
-// nil), its saves, restores from history, creates, moves and deletes run under intents
-// (ADR-0033's save, create, move or rename, and delete), and the trash list reads the trash
+// nil), its saves, restores from history, creates, moves, deletes and restores from the trash
+// run under intents (ADR-0033's save, create, move or rename, delete and restore; ADR-0048),
+// and the trash list reads the trash
 // records; before, they are the MVP's (ADR-0020), with no rows to keep in step.
 func apiVault(db appDB, v *vault.Vault, ids pmhttp.IDs) pmhttp.Vault {
 	sdb, ok := db.(*sqlstore.DB)

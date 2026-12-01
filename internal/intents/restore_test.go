@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -127,6 +128,35 @@ func TestARestoreTakesOnlyTheRecordedEntry(t *testing.T) {
 	}
 }
 
+// TestADeletesStampFolderIsNeverAnOldEntry: a file named "1" deleted in the instant of
+// another delete goes to <stamp>-1/1, which the old layout would read as an entry named "1".
+// Its record is a delete's (it has an original path), so once its entry is renamed inside the
+// folder neither the list nor a restore takes the stamp folder whole (ADR-0048).
+func TestADeletesStampFolderIsNeverAnOldEntry(t *testing.T) {
+	c := deleteCases[0]
+	e, _ := trashedEnv(t, c)
+	e.write("1", "one")
+	e.scanPass()
+	s, _ := e.saver()
+	s.now = func() time.Time { return t0 }
+	second := vault.TrashStamp(t0, 1)
+	if _, err := s.Delete(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(e.dir, vault.TrashDir, second)
+	must(t, os.Rename(filepath.Join(dir, "1"), filepath.Join(dir, "held")))
+	items, _, err := s.ListTrash(ctx, 100)
+	must(t, err)
+	for _, it := range items {
+		if it.ID == second {
+			t.Fatalf("the trash lists %+v; want the renamed entry's record skipped", it)
+		}
+	}
+	if to, err := s.RestoreTrashed(ctx, second, "", ""); !errors.Is(err, vault.ErrNotInTrash) || e.exists("1") {
+		t.Fatalf("restore = %q, %v; want ErrNotInTrash, the stamp folder left", to, err)
+	}
+}
+
 // TestARestoreOfAnImportedEntry: an item the upgrade imported (ADR-0031) is restored from the
 // entry its record names in either layout: the old <stamp>-<name> itself, a file or a folder,
 // or a stamp folder's entry. Each gets new IDs, and its record goes.
@@ -179,6 +209,25 @@ func TestADeletedSymlinkIsNeverRestored(t *testing.T) {
 	}
 }
 
+// TestASpecialFileInTheTrashIsNeverRestored: a recorded entry an outside writer replaced with
+// a FIFO is hidden from the list (which still lists the rest) and a restore of it is 410,
+// without opening it (no hang).
+func TestASpecialFileInTheTrashIsNeverRestored(t *testing.T) {
+	c := deleteCases[0]
+	e, _ := trashedEnv(t, c)
+	entry := filepath.Join(e.dir, c.entry())
+	must(t, os.Remove(entry))
+	must(t, syscall.Mkfifo(entry, 0o600))
+	s, _ := e.saver()
+	items, _, err := s.ListTrash(ctx, 10)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("the trash lists %+v, %v; want the FIFO hidden", items, err)
+	}
+	if _, err := s.RestoreTrashed(ctx, stampA, "notes", ""); !errors.Is(err, vault.ErrNotInTrash) {
+		t.Fatalf("restore of a FIFO = %v, want ErrNotInTrash", err)
+	}
+}
+
 // purgingFirst is the store a restore sees when the purge, which takes no vault mutex, takes
 // the record between the restore's check and its compare-and-set.
 type purgingFirst struct{ SaveStore }
@@ -203,6 +252,34 @@ func TestARestoreRacingThePurgeIsBusy(t *testing.T) {
 	}
 	if _, there := e.intent(); there || !e.exists(c.entry()) || e.exists(c.path) {
 		t.Fatal("a restore the purge beat changed something")
+	}
+}
+
+// TestARestoreOfAnEntrySwappedBeforeItsRename: an outside writer that replaces the entry
+// with a symlink after the intent began has its link renamed to the destination; the restore
+// then finds there something other than the item its intent recorded, so it fails and leaves
+// the intent open, and the next start's recovery flags it (E absent, D another: ADR-0033's
+// last restore row). It never answers success for an item it didn't restore.
+func TestARestoreOfAnEntrySwappedBeforeItsRename(t *testing.T) {
+	for _, c := range deleteCases {
+		t.Run(c.name, func(t *testing.T) {
+			e, _ := trashedEnv(t, c)
+			s, _ := e.saver()
+			entry := filepath.Join(e.dir, c.entry())
+			s.afterTemp = func() {
+				must(t, os.Rename(entry, filepath.Join(e.dir, "away")))
+				must(t, os.Symlink("/etc/passwd", entry))
+			}
+			if to, err := s.RestoreTrashed(ctx, stampA, c.folderOf(), ""); !errors.Is(err, ErrNotRestored) {
+				t.Fatalf("restore of a swapped entry = %q, %v; want ErrNotRestored", to, err)
+			}
+			if _, there := e.intent(); !there {
+				t.Fatal("the swapped restore's intent ended; want it left for recovery")
+			}
+			if tot := e.recover(); tot.Flagged != 1 {
+				t.Fatalf("recovery %+v, want the swapped restore flagged", tot)
+			}
+		})
 	}
 }
 

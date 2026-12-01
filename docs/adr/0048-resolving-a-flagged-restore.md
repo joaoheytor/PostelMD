@@ -58,7 +58,13 @@ Supersedes, and nothing else in them:
     a stamp folder holding another entry beside it restores only the recorded one;
   - a record the upgrade imported (ADR-0031: no original path): `<op-id>/<name>` first, then
     the old layout's `<op-id>` itself. A delete's record never reads the old layout, so
-    `<stamp>-1`, a stamp folder, never stands for an old entry named `1`.
+    for it `<stamp>-1`, a stamp folder, never stands for an old entry named `1`. Every
+    record with no original path reads the old layout, though: one `db rebuild` wrote again
+    (ADR-0040 imports every record that way) and one resolve rebuilt (below), as well as
+    the upgrade's. For those, ADR-0024's Negative stays: a stamp folder `<stamp>-N` whose
+    entry `N` is gone and that holds something else is read as an old entry named `N`, and
+    restored whole. Reaching it takes an outside writer in the trash (and, for a delete's
+    record, a rebuild or a resolve); the destination keeps a move's checks.
 
   An entry that is a symlink or a special file, or is absent, is `410`, and the list skips its
   record, as one whose entry has gone (ADR-0047).
@@ -164,6 +170,7 @@ Supersedes, and nothing else in them:
 | Keep refusing a restore until the web app (#199) | A flagged folder restore keeps every path under its destination out of the scan, and answers `503` there, until `db rebuild`, which replaces every file ID |
 | End every flagged restore as not applied | The item at its destination keeps no ID, and the trash lists a record whose entry has gone; in the "nowhere" state the record names nothing |
 | End every flagged restore as applied | In the "still in the trash" state the record goes and the entry stays with none: neither listed, restorable nor purged |
+| Roll forward, rather than flag, "E another item, D the item" (as the move table's matching row does) | The same ending resolve gives, without a server stop; but the other item in the entry is an outside writer's, and ADR-0033 flags any state no row names, so the operator sees it before its entry is left with no record |
 | Refuse "not applied" when the record is gone | The item stays in the trash with no record for good; the intent and the entry's path give everything the record held but the original path, which only the list's hint uses |
 | Restart the record's clock on "not applied" | The item has been in the trash since its delete; a flag doesn't make it newer, and ADR-0047 restarts the clock only because the delete's item was never listed |
 | Read the old layout for every record, as ADR-0024's list did | `<stamp>-1` is both a stamp folder and an old entry named `1`: a delete's record could restore an item a shell user named so |

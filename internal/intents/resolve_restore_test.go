@@ -140,6 +140,39 @@ func TestResolveAFlaggedRestoreFoundNowhere(t *testing.T) {
 	}
 }
 
+// TestResolveJudgesARestoreByItsWholeIdentity: resolve takes E or D as the restored item only
+// when it has the recorded inode and kind; another item there is not the item (ADR-0048). An
+// outside item in the entry, the item at its destination: applied (recovery's own flag row);
+// another item in either place and the item in neither: nowhere; the item in the trash and
+// another at the destination: not applied.
+func TestResolveJudgesARestoreByItsWholeIdentity(t *testing.T) {
+	for _, dc := range deleteCases {
+		for _, c := range []struct{ E, D, want string }{
+			{"another", "same", "applied"},
+			{"another", "", "nowhere"},
+			{"", "another", "nowhere"},
+			{"another", "another", "nowhere"},
+			{"same", "another", "not applied"},
+		} {
+			t.Run(dc.name+"/"+c.E+","+c.D, func(t *testing.T) {
+				e, _ := flaggedRestore(t, dc, c.E, c.D, nil)
+				res, err := e.resolve()
+				must(t, err)
+				got := "not applied"
+				switch {
+				case res.Applied:
+					got = "applied"
+				case res.Nowhere:
+					got = "nowhere"
+				}
+				if got != c.want {
+					t.Fatalf("resolution %+v; want the restore %s", res, c.want)
+				}
+			})
+		}
+	}
+}
+
 // TestResolveRefusesARestoreAtBoth: a flagged restore whose file is, by resolve's time, both in
 // the trash and at its destination is refused (ErrRestoredAtBoth): as applied, the entry would
 // stay with no record; as not applied, the purge would one day remove what is also at the

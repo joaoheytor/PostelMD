@@ -204,12 +204,18 @@ func TestARestoreNamingNoTrashEntryIsFlagged(t *testing.T) {
 	e, _ := trashedEnv(t, dc)
 	E, err := e.v.EntryAt(stampA, dc.entry())
 	must(t, err)
-	for i, entry := range []string{"keep.md", vault.TrashDir + "/" + stampA, vault.TrashDir + "/" + stampA + "/../" + stampA + "/a.md"} {
+	for i, c := range []struct{ entry, to string }{
+		{"keep.md", "back.md"},
+		{vault.TrashDir + "/" + stampA, "back.md"},
+		{vault.TrashDir + "/" + stampA + "/../" + stampA + "/a.md", "back.md"},
+		{dc.entry(), vault.TrashDir + "/back.md"}, // a destination no restore writes
+		{dc.entry(), ".postelmd-tmp/back.md"},
+	} {
 		op := strings.Repeat("0", 31) + string(rune('1'+i))
-		must(t, e.db.BeginRestore(ctx, op, sqlstore.RestoreIntent{TrashOpID: stampA, Entry: sqlstore.BytePath(entry),
-			To: "back.md", Device: E.Stat.Device, Inode: E.Stat.Inode, Mechanism: sqlstore.MechanismNoReplace}, t0))
+		must(t, e.db.BeginRestore(ctx, op, sqlstore.RestoreIntent{TrashOpID: stampA, Entry: sqlstore.BytePath(c.entry),
+			To: sqlstore.BytePath(c.to), Device: E.Stat.Device, Inode: E.Stat.Inode, Mechanism: sqlstore.MechanismNoReplace}, t0))
 		if tot := e.recover(); tot.Flagged != 1 {
-			t.Fatalf("%s: recovery %+v; want the restore flagged", entry, tot)
+			t.Fatalf("%s to %s: recovery %+v; want the restore flagged", c.entry, c.to, tot)
 		}
 		must(t, e.db.ResolveRestore(ctx, op, sqlstore.RestoreResolution{Ending: sqlstore.RestoreNotApplied}, t0))
 	}

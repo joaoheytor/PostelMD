@@ -12,6 +12,11 @@ import (
 	"github.com/joaoheytor/PostelMD/internal/vault"
 )
 
+// ErrNotRestored: after a restore's rename, its destination doesn't hold the item the intent
+// recorded (an outside writer replaced the entry between the check and the rename). The
+// intent stays open, and the next start's recovery flags it.
+var ErrNotRestored = errors.New("intents: the restored item isn't the one the restore recorded; left for recovery")
+
 // RestoreTrashed moves the item of trash entry id back into the vault, into folder ("" for the
 // root) under name (its own name when ""), and returns its new path, under an intent and the
 // vault mutex from the check to the completion (ADR-0033's restore, ADR-0048). It takes only
@@ -92,6 +97,11 @@ func (s *Saver) restore(ctx context.Context, id, folder, name string) (string, e
 	}
 	if err := s.v.RenameFromTrash(id, entry, to); err != nil {
 		return "", errors.Join(err, s.db.Drop(ctx, opID))
+	}
+	if it, err := s.v.ItemAt(to); err != nil {
+		return "", err
+	} else if !it.Same(p.Folder, p.Device, p.Inode) {
+		return "", ErrNotRestored
 	}
 	if err := s.v.SyncRestored(id, entry, to); err != nil {
 		return "", err

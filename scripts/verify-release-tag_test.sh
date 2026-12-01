@@ -245,8 +245,8 @@ case_ pass "format 2: a longer identifier isn't errBeforeFormat2"
 
 # G5: intent recovery's placeholder for the kinds without recovery yet (noRecoveryYet), which
 # restores deleted (#212), blocks a format-2 release if any non-test file names it again; a test
-# file or a longer name doesn't. That this repository passes is the "this repository's files at
-# FormatVersion 2" case below.
+# file or a longer name doesn't. The cases below build their own internal/intents; none copies
+# this repository's.
 mkdir -p "$r/internal/intents"
 pieces 2
 printf 'package intents\n\nfunc noRecoveryYet(kind string) bool { return kind != "save" }\n' >"$r/internal/intents/recover.go"

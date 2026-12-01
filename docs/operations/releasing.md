@@ -62,6 +62,10 @@ or reused.
   data and reports the first upgrade's time apart** (ADR-0030 follow-up 3,
   [#197](https://github.com/joaoheytor/PostelMD/issues/197)). The gate doesn't check this
   one: check that #197 is closed.
+- **No v0.2 tag until the automatic 7-day purge ships** (ADR-0033's part 6: the trash list
+  already shows each item's `removesAt`, and ADR-0033 says the purge ships with the intents
+  slice). The gate doesn't check this one: check that `BeginPurge` in `internal/store/sql`
+  has a non-test caller.
 
 ## 1. Release candidate
 

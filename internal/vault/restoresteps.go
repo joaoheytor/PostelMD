@@ -4,7 +4,10 @@ package vault
 // ADR-0048, run by internal/intents under Locked), and what its recovery judges: the recorded
 // entry E in the trash and the destination D, each by its device and inode. An entry is
 // checked against its record's op ID before it names a path (checkEntry), so an entry read
-// from the database can never reach outside the trash, nor take a stamp folder whole.
+// from the database can never reach outside the trash. checkEntry doesn't know whether the
+// record was imported: an old-layout op ID (<stamp>-<name>, which <stamp>-N also matches) is
+// accepted whole; RecordedEntry is what reads the old layout only for a record with no
+// original path (ADR-0048).
 
 import (
 	"context"
