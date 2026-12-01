@@ -203,7 +203,8 @@ outbox (app writes, published explicitly) ─┘                 (boot epoch + m
   exercise.
 - RESTful resources: `vaults`, `vaults/{v}/files/{id}`, `vaults/{v}/folders`, `search`,
   `vaults/{v}/git/*`, `vaults/{v}/findings`, `templates`, `plugins`, `users`, `invites`,
-  `sessions`, `setup`.
+  `sessions`, `setup`, `trash` (`GET` lists it, `POST trash/{id}/restore` restores an item,
+  `DELETE trash/{id}` purges one and `DELETE trash` empties it, ADR-0024, ADR-0049).
 - The OpenAPI spec at `api/openapi.yaml` is the contract. TS types are generated from it.
 
 ## 7. Plugins (ADR-0008)
@@ -284,6 +285,9 @@ Tailscale. RTO/RPO are in ADR-0014 §5; backup and restore in ADR-0017.
   - keys: rotations and retirements;
   - operations: backups, restores, quarantine started and ended, recovery identity created and
     disabled, maintenance mode, recovery interference flagged, database rollback;
+  - data removed for good: each trash item purged (by hand, by emptying the trash, or by the
+    7-day job), the trash emptied, and a trash record dropped because its entry was removed
+    outside PostelMD (ADR-0049);
   - external changes detected by the reconciler (attributed as "external"), and changes to
     owner-only control files (ADR-0006).
 - **External audit sink.** The in-database log is lost with the instance or rolled back by a

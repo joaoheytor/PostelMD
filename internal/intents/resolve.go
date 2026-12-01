@@ -57,6 +57,10 @@ func Resolve(ctx context.Context, r Recovery, opID string) (Resolution, error) {
 			return sqlstore.ErrIntentOpen
 		}
 		res.Kind = in.Kind
+		// Before the intent ends: its copies' 7 days count from now (ADR-0049).
+		if err := sqlstore.TouchIntentCopies(r.State, opID, time.Now()); err != nil {
+			return err
+		}
 		switch in.Kind {
 		case sqlstore.IntentDelete:
 			return r.resolveDelete(ctx, in, &res)

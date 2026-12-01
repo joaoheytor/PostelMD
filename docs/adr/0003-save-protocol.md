@@ -147,11 +147,11 @@ never seen, or whose tombstone has expired, returns `404 {"code": "unknown-file"
   | `trashed` | Any | Absent | Absent | Removed outside PostelMD (the trash is reserved, so only a shell user can): log a warning and an audit event, drop the trash record. Nothing is left to protect, and the tombstones stay. |
 
   - **Retention:** trashed items stay for **7 days**, the same as recovery copies.
-  - The purge runs in the background, outside the vault lock, and is throttled for large
-    subtrees. It starts only by a **compare-and-set** of the trash record from `trashed` to
-    `purging`, so it can never run at the same time as a restore. The trash is reserved
-    (ADR-0006): the watcher, index, git and every API except the trash API (list, restore)
-    ignore it. It is still visible to the trash API, to backups (ADR-0017) and to anyone with
+  - The purge runs in the background (an hourly job) or by hand through the trash API, outside
+    the vault lock, removing one item at a time (no throttle: ADR-0049). It starts only by a
+    **compare-and-set** of the trash record from `trashed` to `purging`, so it can never run
+    at the same time as a restore. The trash is reserved (ADR-0006): the watcher, index, git
+    and every API except the trash API (list, restore, purge, empty; ADR-0049) ignore it. It is still visible to the trash API, to backups (ADR-0017) and to anyone with
     shell access to the volume.
   - Git: deleting means the paths are absent from the working tree, so the next auto-commit
     records the deletion. The trash and `.postelmd-tmp/` (§5) are excluded through

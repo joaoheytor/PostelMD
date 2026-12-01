@@ -99,6 +99,7 @@ func serve(ctx context.Context, cfg config.Config, stdout io.Writer, ready func(
 	}
 	gate.Ready(pmhttp.NewRouter(in.auth, in.api, in.ids, web.Dist(), pmhttp.Build{Version: version, Commit: commit}, log))
 	log.Info("ready")
+	in.stopPurge = startPurge(ctx, in.api) // once ready, then hourly (ADR-0033)
 	if ready != nil {
 		ready(addr)
 	}

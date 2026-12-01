@@ -65,7 +65,9 @@ or reused.
 - **No v0.2 tag until the automatic 7-day purge ships** (ADR-0033's part 6: the trash list
   already shows each item's `removesAt`, and ADR-0033 says the purge ships with the intents
   slice). The gate doesn't check this one: check that `BeginPurge` in `internal/store/sql`
-  has a non-test caller.
+  has a non-test caller. True on `main` since the purge's slice (ADR-0049: the job, started
+  once the server is ready, and `DELETE /api/v1/trash`, in `internal/intents/purge.go`):
+  the check only guards against a regression.
 
 ## 1. Release candidate
 

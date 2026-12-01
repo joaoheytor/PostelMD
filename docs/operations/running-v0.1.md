@@ -64,7 +64,7 @@ Nothing important lives anywhere else:
 | `.postelmd/` | Credentials (password hash), the session secret, `config.yaml` if you wrote one; from `:main` after PR #175, `app.db` (with `app.db-wal` and `app.db-shm` while it runs), the database; from `:main` with the file-identity tables, `pre-migrate-<from>-<to>.db` (the database as it was before an upgrade from version `<from>` to `<to>`, such as `pre-migrate-1-2.db`) and `post-migration-started-<from>-<to>` (a record that the upgrade finished): keep both with `app.db` |
 | `.postelmd/rollback-<time>/` | Written by `db rollback` (any data format): the database it replaced, with its `-wal` and `-shm`, and the pre-migration copy it restored from |
 | `.postelmd/damaged-<time>/` | From data format 2: the database files `db rebuild` moved aside (and any `attempt-<n>/` it made); the only copy of the old file IDs |
-| `.postelmd/recovery/` | From data format 2: `rebuild-<time>/` holds the unfinished saves `db rebuild` kept; `<op-id>/` (32 hex digits, or a delete's trash stamp) holds what the start kept of a save that didn't finish: `temp`, the edit, when the note had changed outside PostelMD meanwhile (a warning in the log names the op ID), or `temp` and `target` (`source` and `destination` for a move, `source` and `entry` for a delete) for an operation flagged as interference (an error and an `intent.flagged` audit event name it; the note stays as it is until you decide, then `postelmd intents resolve`: see [Flagged intents](#flagged-intents-list-and-resolve)). Copy back what you want to keep. ADR-0033 removes them after 7 days; until the purge job ships, they stay until you remove them |
+| `.postelmd/recovery/` | From data format 2: `rebuild-<time>/` holds the unfinished saves `db rebuild` kept; `<op-id>/` (32 hex digits, or a delete's trash stamp) holds what the start kept of a save that didn't finish: `temp`, the edit, when the note had changed outside PostelMD meanwhile (a warning in the log names the op ID), or `temp` and `target` (`source` and `destination` for a move, `source` and `entry` for a delete) for an operation flagged as interference (an error and an `intent.flagged` audit event name it; the note stays as it is until you decide, then `postelmd intents resolve`: see [Flagged intents](#flagged-intents-list-and-resolve)). Copy back what you want to keep. The purge job removes each entry here 7 days after its own modification time (within the hour after), except the folder of an intent still open or flagged, which stays until that intent is resolved; `intents resolve` sets the folder's time to the resolve's, so it is kept 7 days from then (ADR-0049) |
 | `.postelmd/rebuild.intent` | Only while a `db rebuild` is unfinished: back it up with the rest, and restore it with them, so the restored instance finishes that rebuild |
 
 If you adopted a folder with `-v ~/notes:/data/vaults/notes`, back up `~/notes` too: it
@@ -751,14 +751,56 @@ mv -n "$vault"/.postelmd-trash/20261110T143005.123456789Z/runbook.md "$vault"/ru
 ```
 
 An empty time-named folder in the trash is what a crash during a delete or a restore leaves:
-the note is wherever the trash view and the tree show it, and the folder can be removed. The trash is never emptied
-automatically. Delete old entries by hand when you're sure.
+the note is wherever the trash view and the tree show it, and the folder can be removed. At
+data format 1 the trash is never emptied automatically: delete old entries by hand when
+you're sure.
 
 From data format 2 (builds with intents), the trash list reads the database's trash records,
 not the folder ([ADR-0033](../adr/0033-v02-intents.md)): an item moved into
-`.postelmd-trash/` by hand has no record, so it isn't listed and can't be restored from the
-web app (move it back by hand as above); an item moved out by hand, or restored, leaves the
-list. The automatic purge after 7 days isn't in these builds yet.
+`.postelmd-trash/` by hand has no record, so it isn't listed, can't be restored from the web
+app (move it back by hand as above), and is never purged; an item moved out by hand, or
+restored, leaves the list.
+
+**The purge** (data format 2, [ADR-0049](../adr/0049-purging-the-trash.md)). Each listed item
+has a `removesAt`, 7 days after its delete (for an item deleted under v0.1, 7 days after the
+upgrade to v0.2; for a delete you resolved, 7 days after the resolve). An hourly job, which
+also runs once each time the server is ready, removes each item within the hour after its
+`removesAt`, its folder in the trash and its record with it. The same job removes empty
+time-named folders in the trash that no record names (left by a crash), and copies in
+`.postelmd/recovery/` older than 7 days (except those of an intent still flagged, and those
+of an intent you resolved, which are kept 7 days from the resolve; see
+[Where your data is](#where-your-data-is)). The API removes items at once:
+`DELETE /api/v1/trash/{id}` one item, `DELETE /api/v1/trash` all of them (the web app's
+buttons come later, #200). Notes you committed stay in git history.
+
+What it logs (never a path or a note's name): an `INFO` `trash purge` line after a round that
+did something (`purged`, `resumed`, `failed`, `empty_stamp_folders_removed`,
+`recovery_copies_removed`), and an audit line per item removed: `"event":"trash.purged"`
+with the item's `trash_id` (its trash folder's time; an item deleted before ADR-0022's
+layout, or imported from v0.1 with a `-N` after its time, is named by its time and `-*`),
+`kind`, `entry_was_there`, `entry_left`, and `trigger` (`request` or `empty` from the API,
+`schedule` from the job, `resume` or `recovery` for a purge finished after a failure or a
+crash). A crash just after the removal may log a second `trash.purged` for the same item
+(`resume` or `recovery`); there is never none. `"event":"trash.emptied"` with `purged` and
+`busy` comes when emptying the whole trash finished (not when it stopped at an error); and,
+at start, a `WARN` plus `"event":"trash.record_dropped"` when an item's trash folder was
+removed by hand (its record goes; nothing else changes).
+
+A `WARN` "a trash item's entry is a folder named like a stamp folder" (`entry_left: true` in
+its audit line) means the purge left a folder in `.postelmd-trash/` it could not tell apart
+from a time-named folder holding other files: an item imported from v0.1 whose name is a
+number (`20261018T090000.000000000Z-1`). Its record is gone, so it is no longer listed; look
+inside the folder the `trash_id`'s time names and remove it by hand. The purge also leaves
+behind anything else you put in a time-named folder, and a symlink at an item's place: a
+symlink is never followed or listed, so it stays in its folder after the record goes.
+
+If a removal fails (an `ERROR` "couldn't purge a trash item" with the `trash_id` and the
+error), the item is no longer listed and can't be restored (`409`), and the job's next round,
+or the next start, tries again. A permission error usually means a file in
+`.postelmd-trash/` that the server's user can't remove: fix its owner or mode (`ls -ln` on the
+trash folder named by the `trash_id`), and the next round finishes. A crash or power loss in
+the middle of a removal is finished by the next start, before the server is ready. A
+read-only vault isn't purged: the job logs a `WARN` once.
 
 ## Disk full, or permission errors
 
@@ -901,7 +943,9 @@ then `set -- intents resolve <op-id>`):
    runs the vault check a start runs, then makes sure `recovery/<op-id>/temp` holds the
    intent's temp (it copies it if not, as `temp-1` if a different `temp` is there already),
    then removes the temp, then the intent. It prints an `intent.resolving` audit record before
-   it ends the intent and `intent.resolved` after. The copies stay. The next scan tracks the
+   it ends the intent and `intent.resolved` after. The copies stay, for 7 days from the
+   resolve: resolve sets their folder's time, and the server's purge job removes them after
+   (ADR-0049). The next scan tracks the
    note's path again, as if you had edited it outside PostelMD. If it is interrupted, run
    `intents list`: if the intent is still there, run resolve again.
 

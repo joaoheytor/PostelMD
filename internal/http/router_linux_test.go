@@ -108,6 +108,14 @@ func TestSessionsGuardTheNotes(t *testing.T) {
 	if resp, _ := do(t, srv, call{method: "GET", path: "/api/v1/notes/a.md", header: withCookie(forged, nil)}); resp.StatusCode != 401 {
 		t.Fatalf("notes with a forged session = %d, want 401", resp.StatusCode)
 	}
+	// Removing trash items for good (ADR-0049): no session, or a forged one, is 401.
+	for _, path := range []string{"/api/v1/trash", "/api/v1/trash/", "/api/v1/trash/20261118T090000.000000000Z"} {
+		for _, h := range []map[string]string{nil, withCookie(forged, nil)} {
+			if resp, _ := do(t, srv, call{method: "DELETE", path: path, header: h}); resp.StatusCode != 401 {
+				t.Fatalf("DELETE %s without a valid session = %d, want 401", path, resp.StatusCode)
+			}
+		}
+	}
 	resp, body := do(t, srv, call{method: "GET", path: "/api/v1/notes/a.md", header: withCookie(cookie, nil)})
 	if resp.StatusCode != 200 || body != "A" {
 		t.Fatalf("notes with a session = %d %q", resp.StatusCode, body)
@@ -148,6 +156,9 @@ func TestCrossOriginWritesAreRefused(t *testing.T) {
 		{method: "POST", path: "/api/v1/folders/x", header: cross},
 		{method: "DELETE", path: "/api/v1/notes/a.md", header: cross},
 		{method: "POST", path: "/api/v1/session/revoke", header: cross},
+		{method: "DELETE", path: "/api/v1/trash", header: cross},
+		{method: "DELETE", path: "/api/v1/trash/", header: cross},
+		{method: "DELETE", path: "/api/v1/trash/20261118T090000.000000000Z", header: cross},
 	} {
 		if resp, _ := do(t, srv, c); resp.StatusCode != 403 {
 			t.Errorf("cross-site %s %s = %d, want 403", c.method, c.path, resp.StatusCode)

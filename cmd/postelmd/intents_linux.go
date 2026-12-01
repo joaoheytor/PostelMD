@@ -125,7 +125,7 @@ func resolvedMessage(res intents.Resolution, opID string) string {
 		msg += " The restored item is still in the trash: the restore didn't happen; it is listed there, and restorable."
 	}
 	if res.Copies != "" {
-		msg += " Its copies stay in " + res.Copies + "."
+		msg += " Its copies stay in " + res.Copies + " for 7 days from now; the server's purge job removes them then."
 	}
 	return msg
 }

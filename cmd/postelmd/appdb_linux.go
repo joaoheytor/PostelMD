@@ -35,9 +35,10 @@ func openAppDB(ctx context.Context, state, boot string, start dataStart, log *sl
 	return db, nil
 }
 
-// recoverIntents runs intent recovery (ADR-0033) after the first upgrade, then the temp
-// folder's sweep, which spares the temps of the intents left (the flagged ones), and logs
-// what recovery did. The scan runs after both.
+// recoverIntents runs intent recovery (ADR-0033) after the first upgrade, then the purge's
+// (its table: purging records resumed, trashed ones whose entry has gone deleted), then the
+// temp folder's sweep, which spares the temps of the intents left (the flagged ones), and
+// logs what recovery did. The scan runs after them.
 func recoverIntents(ctx context.Context, db appDB, v *vault.Vault, state string, log *slog.Logger) error {
 	sdb, ok := db.(*sqlstore.DB)
 	if !ok {
@@ -48,6 +49,13 @@ func recoverIntents(ctx context.Context, db appDB, v *vault.Vault, state string,
 		return err
 	}
 	log.Info("intent recovery", "rolled_forward", t.RolledForward, "dropped", t.Dropped, "kept", t.Kept, "flagged", t.Flagged)
+	pt, err := intents.NewPurger(sdb, v, state, log).Recover(ctx)
+	if err != nil {
+		return err
+	}
+	if pt.Resumed+pt.Dropped+pt.Failed > 0 {
+		log.Info("trash purge recovery", "resumed", pt.Resumed, "dropped", pt.Dropped, "failed", pt.Failed)
+	}
 	spare, err := intents.Remaining(ctx, sdb)
 	if err != nil {
 		return err
@@ -58,14 +66,24 @@ func recoverIntents(ctx context.Context, db appDB, v *vault.Vault, state string,
 // apiVault is the vault the API serves. Once the vault's file IDs are assigned (ids isn't
 // nil), its saves, restores from history, creates, moves, deletes and restores from the trash
 // run under intents (ADR-0033's save, create, move or rename, delete and restore; ADR-0048),
-// and the trash list reads the trash
-// records; before, they are the MVP's (ADR-0020), with no rows to keep in step.
-func apiVault(db appDB, v *vault.Vault, ids pmhttp.IDs) pmhttp.Vault {
+// the trash list reads the trash records, and the trash can be purged (ADR-0049); before,
+// they are the MVP's (ADR-0020), with no rows to keep in step. state is the state directory.
+func apiVault(db appDB, v *vault.Vault, ids pmhttp.IDs, state string, log *slog.Logger) pmhttp.Vault {
 	sdb, ok := db.(*sqlstore.DB)
 	if ids == nil || !ok {
 		return v
 	}
-	return intents.Saving{Vault: v, Saver: intents.NewSaver(sdb, v)}
+	return intents.Saving{Vault: v, Saver: intents.NewSaver(sdb, v), Purger: intents.NewPurger(sdb, v, state, log)}
+}
+
+// startPurge starts the trash purge's job (ADR-0033: once now, then hourly) on the vault the
+// API serves, once the server is ready, and returns the function that stops it and waits for
+// it. The MVP's vault has no trash records: nothing to start.
+func startPurge(ctx context.Context, api pmhttp.Vault) (stop func()) {
+	if s, ok := api.(intents.Saving); ok && s.Purger != nil {
+		return s.Purger.Start(ctx)
+	}
+	return func() {}
 }
 
 // startIDs runs the startup scan (ADR-0030's step 7, ADR-0031) when the database's file IDs
