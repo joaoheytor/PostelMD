@@ -770,8 +770,11 @@ time-named folders in the trash that no record names (left by a crash), and copi
 `.postelmd/recovery/` older than 7 days (except those of an intent still flagged, and those
 of an intent you resolved, which are kept 7 days from the resolve; see
 [Where your data is](#where-your-data-is)). The API removes items at once:
-`DELETE /api/v1/trash/{id}` one item, `DELETE /api/v1/trash` all of them (the web app's
-buttons come later, #200). Notes you committed stay in git history.
+`DELETE /api/v1/trash/{id}` one item, `DELETE /api/v1/trash` all of them; in the web app's
+**Trash**, **Delete forever** on an item and **Empty trash**, each after a confirmation in the
+dialog. Each item there also says when the job removes it ("removed for good in 6 days"). An
+item a restore or another tab was moving at that moment stays, and the dialog says how many
+there were. Notes you committed stay in git history.
 
 What it logs (never a path or a note's name): an `INFO` `trash purge` line after a round that
 did something (`purged`, `resumed`, `failed`, `empty_stamp_folders_removed`,
