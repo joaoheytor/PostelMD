@@ -39,7 +39,7 @@ type Store interface {
 	Flag(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
-	DropCreate(ctx context.Context, opID string, sha256 []byte, stat sqlstore.FileStat, now time.Time) error
+	DropCreate(ctx context.Context, opID string, now time.Time) error
 	CompleteMove(ctx context.Context, opID string, stats map[string]sqlstore.FileStat, now time.Time) error
 	CompleteDelete(ctx context.Context, opID string, now time.Time) error
 	Resolve(ctx context.Context, opID string, now time.Time) error

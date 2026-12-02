@@ -5,7 +5,6 @@ package intents
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	sqlstore "github.com/joaoheytor/PostelMD/internal/store/sql"
@@ -48,71 +47,55 @@ func TestADroppedCreateVacatesAStaleRow(t *testing.T) {
 	}
 }
 
-// TestADroppedCreateOverAFolderLeavesTheRow: with a folder at the destination, no file there
-// can take the stale row's ID, so the drop leaves the row on its path, and the scan decides
-// it as any missing row's (ADR-0050).
-func TestADroppedCreateOverAFolderLeavesTheRow(t *testing.T) {
-	e := newEnv(t)
-	a := e.row()
-	dest := filepath.Join(e.dir, "notes", "a.md")
-	must(t, os.Remove(dest))
-	e.beginKind(sqlstore.IntentCreate, "notes/a.md")
-	must(t, os.Mkdir(dest, 0o700))
-	if tot := e.recover(); tot.Dropped != 1 {
-		t.Fatalf("recovery %+v, want the create dropped", tot)
-	}
-	if got, there := e.rowAt("notes/a.md"); !there || got.ID != a.ID {
-		t.Fatalf("a.md's row %+v (there %v); want it left on its path", got, there)
-	}
-}
-
-// TestADroppedCreateNeedsBothSignals:the file at the destination is the row's own only if
-// its (device, inode) and its hash both agree, never on one of them: the row's bytes in
-// another inode (a copy, or an editor's save by rename), or other bytes in the row's inode
-// (an edit in place, or a freed inode reused), and the row is vacated. The scan then decides
-// it by its rules 1 and 2, or tombstones it (ADR-0050's cost).
-func TestADroppedCreateNeedsBothSignals(t *testing.T) {
-	for _, c := range []struct{ name, content string }{{"the row's bytes, another inode", "base"}, {"other bytes, the row's inode", "edited"}} {
-		t.Run(c.name, func(t *testing.T) {
+// TestADroppedCreateVacatesTheRowUnderAFolderOrASymlink: whatever came to the destination, a
+// folder or a symlink too, the drop frees it as the completion would: the stale row is vacated,
+// suspect, its ID kept (ADR-0050).
+func TestADroppedCreateVacatesTheRowUnderAFolderOrASymlink(t *testing.T) {
+	for _, kind := range []string{"a folder", "a symlink"} {
+		t.Run(kind, func(t *testing.T) {
 			e := newEnv(t)
+			a := e.row()
+			dest := filepath.Join(e.dir, "notes", "a.md")
+			must(t, os.Remove(dest))
 			e.beginKind(sqlstore.IntentCreate, "notes/a.md")
-			if c.content == "base" {
-				e.write("notes/copy", "base")
-				must(t, os.Rename(filepath.Join(e.dir, "notes", "copy"), filepath.Join(e.dir, "notes", "a.md")))
+			if kind == "a folder" {
+				must(t, os.Mkdir(dest, 0o700))
 			} else {
-				e.write("notes/a.md", c.content) // os.WriteFile truncates: the same inode
+				must(t, os.Symlink("elsewhere.md", dest))
 			}
 			if tot := e.recover(); tot.Dropped != 1 {
 				t.Fatalf("recovery %+v, want the create dropped", tot)
 			}
-			if _, there := e.rowAt("notes/a.md"); there {
-				t.Fatal("the drop left a.md's row on notes/a.md on one signal")
+			if got, there := e.rowAt("notes/a.md"); there {
+				t.Fatalf("a.md's row %+v left on notes/a.md", got)
+			}
+			all, err := e.db.Files(ctx)
+			must(t, err)
+			if len(all) != 1 || all[0].ID != a.ID || !all[0].Suspect || all[0].DisplacedFrom != "notes/a.md" {
+				t.Fatalf("rows %+v; want a.md's vacated", all)
 			}
 		})
 	}
 }
 
-// TestADroppedCreateKeepsTheRowOfTheFileThere:a create of a note that is there, its row's own
-// file by its (device, inode) and its hash (the 409 race, crashed before the drop), is
-// dropped by recovery and leaves that row as it is: the note keeps its ID and generation
-// (ADR-0050). Vacating it would cost the note a generation (rule 1 matches it back).
-func TestADroppedCreateKeepsTheRowOfTheFileThere(t *testing.T) {
-	for _, temp := range []string{"", "ne", "new"} {
-		t.Run("temp "+temp, func(t *testing.T) {
-			e := newEnv(t)
-			a := e.row()
-			e.beginKind(sqlstore.IntentCreate, "notes/a.md")
-			e.placeTemp(temp, "")
-			if tot := e.recover(); tot.Dropped+tot.Kept != 1 {
-				t.Fatalf("recovery %+v, want the create dropped", tot)
-			}
-			if got, _ := e.rowAt("notes/a.md"); !reflect.DeepEqual(got, a) {
-				t.Fatalf("the drop changed a.md's row: %+v, was %+v", got, a)
-			}
-			e.scanPass()
-			if got, _ := e.rowAt("notes/a.md"); got.ID != a.ID || got.Generation != a.Generation {
-				t.Fatalf("after the scan, a.md's row %+v; want ID %s at generation %d", got, a.ID, a.Generation)
-			}
-		})
+// TestADroppedCreateOverTheRowsOwnFile: the pre-check (ADR-0050) keeps a create of an existing
+// note from beginning, so a row whose file is at the destination under a create intent can
+// only come from an outside writer that removed the file and put it back between the check
+// and the rename. The drop vacates it all the same, and the scan's rule 1 (same bytes, inode
+// and mtime) moves the ID straight back, at generation + 1.
+func TestADroppedCreateOverTheRowsOwnFile(t *testing.T) {
+	e := newEnv(t)
+	a := e.row()
+	e.beginKind(sqlstore.IntentCreate, "notes/a.md")
+	e.write(e.temp(), "new")
+	if tot := e.recover(); tot.Kept != 1 {
+		t.Fatalf("recovery %+v, want the create dropped, keeping the temp", tot)
+	}
+	if _, there := e.rowAt("notes/a.md"); there {
+		t.Fatal("the drop left the row on its path")
+	}
+	e.scanPass()
+	if got, _ := e.rowAt("notes/a.md"); got.ID != a.ID || got.Generation != a.Generation+1 {
+		t.Fatalf("after the scan, a.md's row %+v; want ID %s at generation %d", got, a.ID, a.Generation+1)
 	}
 }

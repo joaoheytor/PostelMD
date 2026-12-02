@@ -29,7 +29,7 @@ var staleCrashRows = []crashRow{
 // before its commit would (the store's TestIntentCrashPoints, create-drop, kills it there).
 type failedDropCreate struct{ Store }
 
-func (failedDropCreate) DropCreate(context.Context, string, []byte, sqlstore.FileStat, time.Time) error {
+func (failedDropCreate) DropCreate(context.Context, string, time.Time) error {
 	return errors.New("simulated")
 }
 

@@ -48,23 +48,20 @@ func (r Recovery) recoverCreate(ctx context.Context, in sqlstore.Intent, p sqlst
 	case isNew(D) && !P.Present:
 		return r.forwardCreate(ctx, in, path, t)
 	case isNew(D):
-		return r.dropEnding(in.OpID, t, r.createEnding(ctx, in.OpID, D)) // another writer created it with the same bytes
+		return r.dropEnding(in.OpID, t, r.createEnding(ctx, in.OpID)) // another writer created it with the same bytes
 	case isNew(P):
-		return r.dropKeeping(in, t, r.createEnding(ctx, in.OpID, D)) // the 409 race, with the content complete in the temp
+		return r.dropKeeping(in, t, r.createEnding(ctx, in.OpID)) // the 409 race, with the content complete in the temp
 	default:
-		return r.dropEnding(in.OpID, t, r.createEnding(ctx, in.OpID, D)) // the 409 race; the client still has its draft
+		return r.dropEnding(in.OpID, t, r.createEnding(ctx, in.OpID)) // the 409 race; the client still has its draft
 	}
 }
 
-// createEnding ends a create dropped with its destination D present. D a regular file:
-// DropCreate, which vacates a row left on D whose file went, so the scan gives D's file its
-// own ID, not that row's (ADR-0050). D a folder or a symlink: Drop; a row on D has no file
-// there, and the scan decides it as any missing row's.
-func (r Recovery) createEnding(ctx context.Context, opID string, D vault.Judged) func() error {
-	if !D.Regular {
-		return r.ending(ctx, opID)
-	}
-	return func() error { return r.DB.DropCreate(ctx, opID, D.SHA256[:], fileStat(D.Stat), time.Now()) }
+// createEnding ends a create dropped with something at its destination: DropCreate, which
+// frees the destination as the completion would. The create began only once it saw nothing
+// there, so a row still there is a file that went; left on the path, the scan would give
+// the file there now that row's ID (ADR-0050).
+func (r Recovery) createEnding(ctx context.Context, opID string) func() error {
+	return func() error { return r.DB.DropCreate(ctx, opID, time.Now()) }
 }
 
 // forwardCreate rolls a create forward: the rename made durable (the destination's folder,

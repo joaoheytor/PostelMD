@@ -80,6 +80,11 @@ func (k *killedAt) Drop(ctx context.Context, opID string) error {
 	return k.at("drop", func() error { return k.SaveStore.Drop(ctx, opID) })
 }
 
+// DropCreate is a create's drop in its race (ADR-0050): the same "drop" points.
+func (k *killedAt) DropCreate(ctx context.Context, opID string, now time.Time) error {
+	return k.at("drop", func() error { return k.SaveStore.DropCreate(ctx, opID, now) })
+}
+
 func (k *killedAt) CompleteSave(ctx context.Context, opID string, st sqlstore.FileStat) error {
 	return k.at("complete", func() error { return k.SaveStore.CompleteSave(ctx, opID, st) })
 }
