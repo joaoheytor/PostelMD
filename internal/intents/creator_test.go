@@ -88,9 +88,9 @@ func TestCreateUnderAnIntent(t *testing.T) {
 	}
 }
 
-// TestCreateAnswersAsTheVaultDoes: a create keeps vault.Create's answers. Something already
-// at the path is ErrExists and a missing folder ErrNotFound, each after the no-clobber rename
-// failed: the temp removed and the intent dropped, the file there left alone. A reserved
+// TestCreateAnswersAsTheVaultDoes: a create keeps vault.Create's answers. A missing folder is
+// ErrNotFound after the no-clobber rename failed: the temp removed and the intent dropped.
+// Something already at the path is ErrExists before any intent (ADR-0050), and a reserved
 // path, a name too long or content too large begins no intent at all.
 func TestCreateAnswersAsTheVaultDoes(t *testing.T) {
 	for _, c := range []struct {
@@ -98,8 +98,8 @@ func TestCreateAnswersAsTheVaultDoes(t *testing.T) {
 		want                error
 		begins              bool
 	}{
-		{"a note already there", "notes/a.md", "new", vault.ErrExists, true},
-		{"a folder already there", "notes", "new", vault.ErrExists, true},
+		{"a note already there", "notes/a.md", "new", vault.ErrExists, false},
+		{"a folder already there", "notes", "new", vault.ErrExists, false},
 		{"no such folder", "nowhere/b.md", "new", vault.ErrNotFound, true},
 		{"a reserved path", vault.TmpDir + "/b.md", "new", vault.ErrNotFound, false},
 		{"a name too long", "notes/" + strings.Repeat("n", vault.MaxNameBytes+1), "new", vault.ErrNameTooLong, false},

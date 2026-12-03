@@ -39,6 +39,7 @@ type Store interface {
 	Flag(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
+	DropCreate(ctx context.Context, opID string, now time.Time) error
 	CompleteMove(ctx context.Context, opID string, stats map[string]sqlstore.FileStat, now time.Time) error
 	CompleteDelete(ctx context.Context, opID string, now time.Time) error
 	Resolve(ctx context.Context, opID string, now time.Time) error
@@ -117,26 +118,37 @@ func (r Recovery) recoverOne(ctx context.Context, in sqlstore.Intent, t *Totals)
 // drop ends the intent as not applied: its temp removed, then the transaction (ADR-0033's
 // drop). A crash between them leaves no temp, which the table drops again.
 func (r Recovery) drop(ctx context.Context, opID string, t *Totals) error {
+	return r.dropEnding(opID, t, r.ending(ctx, opID))
+}
+
+// ending is the transaction that ends an intent as not applied: Drop.
+func (r Recovery) ending(ctx context.Context, opID string) func() error {
+	return func() error { return r.DB.Drop(ctx, opID) }
+}
+
+// dropEnding is drop with end as its transaction (a create's may vacate a row, ADR-0050).
+func (r Recovery) dropEnding(opID string, t *Totals, end func() error) error {
 	if err := r.Vault.RemoveTemp(opID); err != nil {
 		return err
 	}
-	if err := r.DB.Drop(ctx, opID); err != nil {
+	if err := end(); err != nil {
 		return err
 	}
 	t.Dropped++
 	return nil
 }
 
-// dropKeeping is drop, after a durable copy of the complete temp in recovery/<op-id>/ and a
-// warning: no audit event and no flag (ADR-0033's "drop, keeping the temp").
-func (r Recovery) dropKeeping(ctx context.Context, in sqlstore.Intent, t *Totals) error {
+// dropKeeping is drop ended by end, after a durable copy of the complete temp in
+// recovery/<op-id>/ and a warning: no audit event and no flag (ADR-0033's "drop, keeping the
+// temp").
+func (r Recovery) dropKeeping(in sqlstore.Intent, t *Totals, end func() error) error {
 	if err := sqlstore.KeepIntentCopy(r.State, in.OpID, "temp", r.openTemp(in.OpID)); err != nil {
 		return err
 	}
 	r.Log.Warn("a save or create that didn't finish was dropped and its content kept in the state directory's "+
 		"recovery folder: something changed or appeared at its path outside PostelMD meanwhile (ADR-0033)",
 		"op_id", in.OpID, "kind", in.Kind)
-	if err := r.drop(ctx, in.OpID, t); err != nil {
+	if err := r.dropEnding(in.OpID, t, end); err != nil {
 		return err
 	}
 	t.Dropped--

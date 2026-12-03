@@ -31,7 +31,14 @@ func (c *cancelAt) CompleteCreate(ctx context.Context, opID string, st sqlstore.
 	return c.SaveStore.CompleteCreate(ctx, opID, st, now)
 }
 
-// TestACreateThatFailsBeforeItsRenameEndsItsIntent: a failure the process survives before
+func (c *cancelAt) DropCreate(ctx context.Context, opID string, now time.Time) error {
+	if c.call == "drop" {
+		c.cancel()
+	}
+	return c.SaveStore.DropCreate(ctx, opID, now)
+}
+
+// TestACreateThatFailsBeforeItsRenameEndsItsIntent:a failure the process survives before
 // the rename (the temp's fsync, the no-clobber rename itself) answers its error, removes the
 // temp and drops the intent: no b.md and no row (ADR-0033's drop).
 func TestACreateThatFailsBeforeItsRenameEndsItsIntent(t *testing.T) {

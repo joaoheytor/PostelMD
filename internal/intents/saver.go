@@ -27,6 +27,7 @@ type SaveStore interface {
 	Drop(ctx context.Context, opID string) error
 	CompleteSave(ctx context.Context, opID string, stat sqlstore.FileStat) error
 	CompleteCreate(ctx context.Context, opID string, stat sqlstore.FileStat, now time.Time) (string, error)
+	DropCreate(ctx context.Context, opID string, now time.Time) error
 	FilesUnder(ctx context.Context, root string) ([]sqlstore.File, error)
 	CompleteMove(ctx context.Context, opID string, stats map[string]sqlstore.FileStat, now time.Time) error
 	TrashRecords(ctx context.Context) ([]sqlstore.TrashRecord, error)

@@ -48,12 +48,20 @@ func (r Recovery) recoverCreate(ctx context.Context, in sqlstore.Intent, p sqlst
 	case isNew(D) && !P.Present:
 		return r.forwardCreate(ctx, in, path, t)
 	case isNew(D):
-		return r.drop(ctx, in.OpID, t) // another writer created it with the same bytes; the scan gives it its ID
+		return r.dropEnding(in.OpID, t, r.createEnding(ctx, in.OpID)) // another writer created it with the same bytes
 	case isNew(P):
-		return r.dropKeeping(ctx, in, t) // the 409 race, with the content complete in the temp
+		return r.dropKeeping(in, t, r.createEnding(ctx, in.OpID)) // the 409 race, with the content complete in the temp
 	default:
-		return r.drop(ctx, in.OpID, t) // the 409 race; the client still has its draft
+		return r.dropEnding(in.OpID, t, r.createEnding(ctx, in.OpID)) // the 409 race; the client still has its draft
 	}
+}
+
+// createEnding ends a create dropped with something at its destination: DropCreate, which
+// frees the destination as the completion would. The create began only once it saw nothing
+// there, so a row still there is a file that went; left on the path, the scan would give
+// the file there now that row's ID (ADR-0050).
+func (r Recovery) createEnding(ctx context.Context, opID string) func() error {
+	return func() error { return r.DB.DropCreate(ctx, opID, time.Now()) }
 }
 
 // forwardCreate rolls a create forward: the rename made durable (the destination's folder,

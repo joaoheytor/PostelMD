@@ -12,7 +12,9 @@
   [ADR-0048](0048-resolving-a-flagged-restore.md); the last two sentences of its **Purge**
   bullet (emptying the trash by hand not in this slice), and, in its **Interference** bullet,
   the sentence on how long copies in `recovery/` are kept, are superseded by
-  [ADR-0049](0049-purging-the-trash.md)
+  [ADR-0049](0049-purging-the-trash.md); the **Create** section's paragraph of steps, and the
+  **Action** cells of the three **Create** table rows that drop with something at the
+  destination, are superseded by [ADR-0050](0050-a-dropped-create-vacates-a-stale-row.md)
 - **Date:** 2026-11-12; the slice's open points settled 2026-11-18, before acceptance
 
 ## Context
@@ -342,4 +344,7 @@ adds the crash test for its rows, under the process-kill and power-loss models.
   [ADR-0048](0048-resolving-a-flagged-restore.md).
 - **2026-12-01, the purge: what a failed purge leaves, emptying the trash through the API, and
   which recovery copies expire.** See [ADR-0049](0049-purging-the-trash.md).
+- **2026-12-01, a create's check of its destination before its intent, and a dropped create
+  and a row still on its destination.** See
+  [ADR-0050](0050-a-dropped-create-vacates-a-stale-row.md).
 

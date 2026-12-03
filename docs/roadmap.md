@@ -224,7 +224,10 @@ The order after v0.1 is a starting point; the MVP's findings decide it.
     step and each database commit, under both models, and the next start leaves the note
     absent or created with a new ID at generation 1; `TestCreateCrashInItsRace` reaches the
     rows an outside writer's file at the destination leaves; the same-inode rows are
-    `TestRecoverACreate`'s);
+    `TestRecoverACreate`'s; ADR-0050's check before the intent is
+    `TestACreateOfAnExistingPathBeginsNoIntent`'s, and its drop over a row still on the
+    destination `TestADroppedCreateVacatesAStaleRow`'s (in recovery, killed at each step by
+    `TestADroppedCreateOverAStaleRowCrashEverywhere`) and `TestTheLiveRaceVacatesAStaleRow`'s);
   - a move of a file or a folder crashed at every step reaches ADR-0033's Move rows (and
     the power-loss duplicate) (done in `internal/intents`: `TestMoveCrashEverywhere` kills a
     move at each vault step and each database commit, under both models, the power loss
