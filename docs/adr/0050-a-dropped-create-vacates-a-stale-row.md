@@ -87,7 +87,9 @@ This ADR supersedes, in ADR-0033, and nothing else in it:
   rewritten note and the drop vacates the note's row. If the note's bytes changed, rules 1 and
   2 cannot match it back, so it gets a new ID and its old row is tombstoned. A crash isn't
   needed for this (the live race drops the same way), but the name and the timing both are.
-  An atomic writer (write a temp, then rename) never leaves D empty and can't reach it.
+  A create whose rename lands in the same gap ends the same way, through `CompleteCreate`,
+  which vacates the row before it gives D a new ID (ADR-0033): the window is not new to the
+  drop. An atomic writer (write a temp, then rename) never leaves D empty and can't reach it.
 - **Recovery table** (rule 14). Step 1 changes nothing on disk or in the database, so it adds
   no crash point. The create's drop has the drop's steps: for "keeping the temp", the durable
   copy first; then the temp removed and `.postelmd-tmp/` synced; then `DropCreate`, one commit
@@ -110,9 +112,10 @@ This ADR supersedes, in ADR-0033, and nothing else in it:
   `409` through the API; that the live race and each of recovery's three rows vacate a stale
   row so that the scan gives D its own ID; and that a row on D under a folder or a symlink is
   vacated too. It kills recovery at each vault step under both models and before the drop's
-  commit, and the create's race at each vault step and before and after the drop's commit.
-  `internal/store/sql`'s `TestIntentCrashPoints` kills `DropCreate` before and after its
-  commit.
+  commit, and the create's race, with and without a stale row on D, at each vault step and
+  before and after the drop's commit. `internal/store/sql` checks that `DropCreate` vacates
+  the rows on D and under it and releases a hold there, and its `TestIntentCrashPoints` kills
+  `DropCreate` before and after its commit.
 
 ## Consequences
 - Positive:
@@ -132,7 +135,8 @@ This ADR supersedes, in ADR-0033, and nothing else in it:
 ## Alternatives considered
 | Option | Why not |
 |---|---|
-| Vacate on the drop unless D's file is the row's own by both `(device, inode)` and hash, without a check before the intent | With no proof that D was empty when the intent began, an existing note edited outside since the last scan (an editor, `git pull`) fails the check, so a `409` of its name that crashed before its drop committed would cost it its ID: a regression against ADR-0033's drop, which this PR's first version shipped and tested |
+| Vacate on the drop unless D's file is the row's own by both `(device, inode)` and hash, without a check before the intent | With no proof that D was empty when the intent began, an existing note edited outside since the last scan (an editor, `git pull`) fails the check, so a `409` of its name that crashed before its drop committed would cost it its ID: a regression against ADR-0033's drop |
+| A plain `Drop` live, vacating only in recovery | The outcome for the same files would depend on whether a crash happened; `CompleteCreate` already vacates in the same window (Residual window), so this protects nothing; and a live drop that leaves the row on D reopens #209 for the `409` race without a crash |
 | Never vacate on the drop (keep ADR-0033's rows and fix only their wording) | Leaves #209's case: an unrelated file at the destination takes the old note's ID and history |
 | Vacate every row on D on the drop, without the check | A `409` of an existing note under an intent would cost that note a generation, or its ID if it changed since the last scan |
 | Keep the row when its inode **or** its hash agrees | Inode reuse after `rm` and a new file is common, so #209's case would often be kept; and inferring from one signal alone is what ADR-0033 rules out |

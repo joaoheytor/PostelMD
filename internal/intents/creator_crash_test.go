@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -134,38 +135,52 @@ func (e *env) checkCreated(t *testing.T, dir string, created bool) {
 // kill before the temp's removal leaves the content complete in the temp, which recovery
 // keeps in recovery/ when b.md holds other bytes (drop, keeping the temp); with the same
 // bytes, or after the removal, recovery drops (or, for the same bytes and no temp left, rolls
-// forward, which gives the outside file the ID the scan would). b.md stays as written.
+// forward, which gives the outside file the ID the scan would). b.md stays as written. In
+// the stale cases the create goes to notes/a.md, whose file went with its row still there:
+// once the outside file is there, every end of the create vacates that row (ADR-0050).
 func TestCreateCrashInItsRace(t *testing.T) {
-	for _, outside := range []string{"other", "new"} {
+	for _, c := range []struct{ outside, dest string }{
+		{"other", "notes/b.md"}, {"new", "notes/b.md"}, {"other", "notes/a.md"}, {"new", "notes/a.md"},
+	} {
+		name := c.outside
+		if c.dest == "notes/a.md" {
+			name += " over a stale row"
+		}
 		keptAny := false
 		for n := 0; ; n++ {
-			e, disk, raced := crashCreateRace(t, n, "", outside)
+			e, disk, raced := crashCreateRace(t, n, "", c.outside, c.dest)
 			if !disk.Crashed() {
 				if n < 3 || !raced {
-					t.Fatalf("%s: %d steps, raced %v; the loop isn't killing the race", outside, n, raced)
+					t.Fatalf("%s: %d steps, raced %v; the loop isn't killing the race", name, n, raced)
 				}
 				break
 			}
-			t.Run(fmt.Sprintf("%s/step %d", outside, n), func(t *testing.T) { keptAny = e.checkCreateRaced(t, raced, outside) || keptAny })
+			t.Run(fmt.Sprintf("%s/step %d", name, n), func(t *testing.T) {
+				keptAny = e.checkCreateRaced(t, raced, c.outside, c.dest) || keptAny
+			})
 		}
-		if outside == "other" && !keptAny && !t.Failed() { // a failed step returns before it reports
+		if c.outside == "other" && !keptAny && !t.Failed() { // a failed step returns before it reports
 			t.Fatal("no kill left the race's temp: the drop-keeping-the-temp row was never reached")
 		}
 		for _, point := range []string{"drop-before", "drop-after"} {
-			e, _, raced := crashCreateRace(t, -1, point, outside)
-			t.Run(outside+"/"+point, func(t *testing.T) { e.checkCreateRaced(t, raced, outside) })
+			e, _, raced := crashCreateRace(t, -1, point, c.outside, c.dest)
+			t.Run(name+"/"+point, func(t *testing.T) { e.checkCreateRaced(t, raced, c.outside, c.dest) })
 		}
 	}
 }
 
-// crashCreateRace creates notes/b.md, which an outside writer creates holding outside once
-// the temp is written, killed at vault step n (-1: never) or at the database point point.
-// raced reports whether the outside file was written before the kill.
-func crashCreateRace(t *testing.T, n int, point, outside string) (e *env, disk *faultfs.Disk, raced bool) {
+// crashCreateRace creates dest, which an outside writer creates holding outside once the
+// temp is written, killed at vault step n (-1: never) or at the database point point. For
+// dest notes/a.md, a.md's file is removed first, its row left on the path. raced reports
+// whether the outside file was written before the kill.
+func crashCreateRace(t *testing.T, n int, point, outside, dest string) (e *env, disk *faultfs.Disk, raced bool) {
 	t.Helper()
 	e, disk, s := crashEnv(t, n, point)
-	s.afterTemp = func() { e.write("notes/b.md", outside); raced = true }
-	_, err := s.Create(ctx, "notes/b.md", []byte("new"))
+	if dest == "notes/a.md" {
+		must(t, os.Remove(filepath.Join(e.dir, "notes", "a.md")))
+	}
+	s.afterTemp = func() { e.write(dest, outside); raced = true }
+	_, err := s.Create(ctx, dest, []byte("new"))
 	_ = e.v.Close()
 	killed := disk.Crashed() || s.db.(*killedAt).gate.dead
 	switch {
@@ -180,11 +195,11 @@ func crashCreateRace(t *testing.T, n int, point, outside string) (e *env, disk *
 }
 
 // checkCreateRaced starts on e's vault and checks the create table's row: a temp left beside
-// an outside b.md with other bytes is kept in recovery/, anything else is not; b.md is as the
-// outside writer left it, with no row (the scan gives it its own ID) or, for the same bytes,
-// at most the row a roll forward gives it; no intent or temp is left. It reports whether the
-// temp was kept.
-func (e *env) checkCreateRaced(t *testing.T, raced bool, outside string) bool {
+// an outside dest with other bytes is kept in recovery/, anything else is not; dest is as
+// the outside writer left it, with no row (the scan gives it its own ID) or, for the same
+// bytes, at most the row a roll forward gives it, a new ID; a stale row on dest is vacated;
+// no intent or temp is left. It reports whether the temp was kept.
+func (e *env) checkCreateRaced(t *testing.T, raced bool, outside, dest string) bool {
 	e.t = t
 	var err error
 	e.v, err = vault.Open(e.dir)
@@ -204,19 +219,26 @@ func (e *env) checkCreateRaced(t *testing.T, raced bool, outside string) bool {
 		t.Fatalf("recovery %+v, copies %v; want the temp kept: %v", tot, cp, kept)
 	}
 	if !raced {
-		if e.exists("notes/b.md") {
-			t.Fatal("b.md is there before the outside writer wrote it")
+		if e.exists(dest) {
+			t.Fatalf("%s is there before the outside writer wrote it", dest)
 		}
 		return kept
 	}
-	r, row := e.rowAt("notes/b.md")
+	if dest == "notes/a.md" {
+		old, err := e.db.FileByID(ctx, e.base.ID)
+		must(t, err)
+		if !old.Displaced() || !old.Suspect || old.Generation != e.base.Generation || old.DisplacedFrom != dest {
+			t.Fatalf("a.md's stale row %+v; want it vacated, its generation kept", old)
+		}
+	}
+	r, row := e.rowAt(dest)
 	switch {
-	case e.read("notes/b.md") != outside:
-		t.Fatalf("b.md holds %q, want %q", e.read("notes/b.md"), outside)
+	case e.read(dest) != outside:
+		t.Fatalf("%s holds %q, want %q", dest, e.read(dest), outside)
 	case !row:
-	case outside == "new" && r.Generation == 1 && string(r.SHA256) == string(sum("new")):
+	case outside == "new" && r.ID != e.base.ID && r.Generation == 1 && string(r.SHA256) == string(sum("new")):
 	default:
-		t.Fatalf("b.md has a row %+v", r)
+		t.Fatalf("%s has a row %+v", dest, r)
 	}
 	return kept
 }

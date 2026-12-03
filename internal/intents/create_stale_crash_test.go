@@ -57,6 +57,10 @@ func TestADroppedCreateOverAStaleRowCrashEverywhere(t *testing.T) {
 			e.dir = lost
 			t.Run(fmt.Sprintf("%s/power loss at %d", row.name, n), func(t *testing.T) { e.checkStaleDropped(t, row, lost) })
 		}
+		// The next start after a kill before DropCreate's commit: recovery's vault steps all
+		// ran, the transaction didn't. failedDropCreate never reaches the database, so this
+		// checks only that the next start finishes from there; that the vacate and the
+		// intent's deletion commit together is TestIntentCrashPoints/create-drop's (store/sql).
 		t.Run(row.name+"/before the commit", func(t *testing.T) {
 			e := setUpStaleCreate(t, row)
 			var err error
@@ -67,12 +71,6 @@ func TestADroppedCreateOverAStaleRowCrashEverywhere(t *testing.T) {
 				t.Fatal("a failed commit: nil")
 			}
 			_ = e.v.Close()
-			if _, open := e.intent(); !open {
-				t.Fatal("the intent went with a failed commit")
-			}
-			if r, there := e.rowAt("notes/a.md"); !there || r.ID != e.base.ID {
-				t.Fatal("a failed commit vacated the row")
-			}
 			e.wrap = nil
 			e.checkStaleDropped(t, row, e.dir)
 		})
@@ -96,14 +94,18 @@ func setUpStaleCreate(t *testing.T, row crashRow) *env {
 
 // checkStaleDropped starts on the vault at dir and checks the drop: the intent ended, a.md's
 // row vacated (its ID, generation and hash kept, suspect, off the path), notes/a.md as the
-// outside writer left it with no row (or, when it holds the create's bytes and a crash made
-// the next start roll forward, a new ID at generation 1), the temp gone and the copies.
+// outside writer left it with no row, the temp gone and the copies. Only when D holds the
+// create's bytes and the start finds the intent still open with its temp already removed (a
+// crash at or after the temp's removal) may it have rolled forward instead: then D has a new
+// ID at generation 1 (ADR-0033's "New | Absent").
 func (e *env) checkStaleDropped(t *testing.T, row crashRow, dir string) {
 	e.t = t
 	var err error
 	e.v, err = vault.Open(dir)
 	must(t, err)
 	t.Cleanup(func() { _ = e.v.Close() })
+	_, open := e.intent()
+	mayRoll := open && row.target == "new" && !e.exists(e.temp())
 	e.recover()
 	if _, open := e.intent(); open {
 		t.Fatal("the intent is still there")
@@ -122,7 +124,7 @@ func (e *env) checkStaleDropped(t *testing.T, row crashRow, dir string) {
 		old[0].DisplacedFrom != "notes/a.md" || string(old[0].SHA256) != string(e.base.SHA256) {
 		t.Fatalf("rows %+v; want a.md's vacated", all)
 	}
-	rolled := len(onD) == 1 && row.target == "new" && onD[0].Generation == 1 && string(onD[0].SHA256) == string(sum("new"))
+	rolled := mayRoll && len(onD) == 1 && onD[0].Generation == 1 && string(onD[0].SHA256) == string(sum("new"))
 	if len(all) != 1+len(onD) || (len(onD) != 0 && !rolled) {
 		t.Fatalf("rows %+v; want a.md's vacated and notes/a.md without a row, or a new one after a roll forward", all)
 	}

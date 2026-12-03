@@ -27,6 +27,28 @@ func TestDropCreate(t *testing.T) {
 	}
 }
 
+// TestDropCreateVacatesUnderTheDestination: rows under the destination go too, as freeTree
+// frees a whole subtree: a.md's row on drafts/old.md (its file gone) is vacated, suspect, its
+// ID and generation kept, when a create of drafts is dropped.
+func TestDropCreateVacatesUnderTheDestination(t *testing.T) {
+	db, rows := assigned(t)
+	ctx := context.Background()
+	a := rows["a.md"]
+	must(t, staleIn("drafts")(ctx, db))
+	before, err := db.FileByID(ctx, a.ID)
+	must(t, err)
+	if before.Path != "drafts/old.md" {
+		t.Fatalf("setup: a.md's row on %q, want drafts/old.md", before.Path)
+	}
+	must(t, db.Begin(ctx, opA, CreateIntent{Path: "drafts", NewSHA256: sum(5)}, t0))
+	must(t, db.DropCreate(ctx, opA, t0))
+	got, err := db.FileByID(ctx, a.ID)
+	must(t, err)
+	if !got.Displaced() || !got.Suspect || got.Generation != before.Generation || got.DisplacedFrom != "drafts/old.md" {
+		t.Fatalf("drafts/old.md's row %+v; want it vacated, suspect, its generation %d kept", got, before.Generation)
+	}
+}
+
 // TestDropCreateReleasesAHold: a hold on the destination goes with the drop, as with the
 // completion (freeTree).
 func TestDropCreateReleasesAHold(t *testing.T) {

@@ -18,10 +18,11 @@ import (
 // intent to the completion (ADR-0033's create): the temp, the no-clobber rename onto p, the
 // syncs, then one transaction that gives the file a new ID at generation 1 (vacating a row
 // still on p, whose file went since the last scan) and ends the intent. A path it can't make,
-// or one with anything at it already (ErrExists), begins no intent. A failure before the rename ends the intent here; one after it leaves the
-// intent open for the next start's recovery, which rolls the create forward, and until then
-// the note is the intent's: a create or save of it is ErrBusy (claimed). Once the mutex is
-// held the create no longer follows ctx, as for Save.
+// or one with anything at it already (ErrExists), begins no intent. A failure before the
+// rename ends the intent here; one after it leaves the intent open for the next start's
+// recovery, which rolls the create forward, and until then the note is the intent's: a create
+// or save of it is ErrBusy (claimed). Once the mutex is held the create no longer follows
+// ctx, as for Save.
 func (s *Saver) Create(ctx context.Context, p string, content []byte) (vault.Rev, error) {
 	if err := vault.CheckNewPath(p); err != nil {
 		return "", err
